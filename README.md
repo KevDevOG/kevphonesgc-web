@@ -76,6 +76,13 @@ Para ejecutar el proyecto, es necesario configurar las siguientes variables de e
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `NEXT_PUBLIC_SITE_URL`
 
+Obligatorias para el feed del catálogo de Meta (`/api/feeds/meta`, ver `docs/META-CATALOG-FEED.md`). Sin ellas, el feed responde 503 y no sirve datos:
+
+- `META_FEED_USERNAME`
+- `META_FEED_PASSWORD`
+
+Deuda técnica de lint preexistente: ver `docs/TECH-DEBT-LINT.md`.
+
 **Importante:** `SUPABASE_SERVICE_ROLE_KEY` confiere privilegios totales de administrador sobre la base de datos y jamás debe ser expuesta al navegador.
 
 ## Desarrollo local
@@ -88,6 +95,11 @@ npm install
 Iniciar el servidor de desarrollo:
 ```bash
 npm run dev
+```
+
+Ejecutar las pruebas:
+```bash
+npm test
 ```
 
 Construir para producción:
