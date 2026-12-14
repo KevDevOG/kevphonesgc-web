@@ -76,7 +76,7 @@ Para ejecutar el proyecto, es necesario configurar las siguientes variables de e
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `NEXT_PUBLIC_SITE_URL`
 
-Opcionales para el feed del catálogo de Meta (`/api/feeds/meta`, ver `docs/META-CATALOG-FEED.md`):
+Obligatorias para el feed del catálogo de Meta (`/api/feeds/meta`, ver `docs/META-CATALOG-FEED.md`). Sin ellas, el feed responde 503 y no sirve datos:
 
 - `META_FEED_USERNAME`
 - `META_FEED_PASSWORD`

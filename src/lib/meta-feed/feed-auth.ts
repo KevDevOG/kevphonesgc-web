@@ -10,7 +10,6 @@ import { createHash, timingSafeEqual } from 'node:crypto'
  */
 
 export type FeedAuthConfig =
-  | { mode: 'open' }
   | { mode: 'basic'; username: string; password: string }
   | { mode: 'misconfigured' }
 
@@ -18,12 +17,18 @@ export type FeedAuthResult = 'allowed' | 'unauthorized' | 'misconfigured'
 
 export const FEED_AUTH_REALM = 'KevPhones Meta feed'
 
-/** Both variables set → protected; none → open; only one → misconfigured (fail closed). */
+/** Minimum password length accepted; shorter values are treated as a misconfiguration. */
+export const MIN_FEED_PASSWORD_LENGTH = 16
+
+/**
+ * Authentication is ALWAYS required. There is no "open" mode: if either
+ * variable is missing, empty, or invalid, the feed fails closed and never
+ * serves inventory data (in any environment).
+ */
 export function resolveFeedAuthConfig(username: string | undefined, password: string | undefined): FeedAuthConfig {
   const user = username?.trim() ?? ''
   const pass = password ?? ''
-  if (!user && !pass) return { mode: 'open' }
-  if (!user || !pass || user.includes(':')) return { mode: 'misconfigured' }
+  if (!user || user.includes(':') || pass.length < MIN_FEED_PASSWORD_LENGTH) return { mode: 'misconfigured' }
   return { mode: 'basic', username: user, password: pass }
 }
 
@@ -50,8 +55,7 @@ export function parseBasicAuthorization(header: string | null): { username: stri
 }
 
 export function checkFeedAuth(config: FeedAuthConfig, authorizationHeader: string | null): FeedAuthResult {
-  if (config.mode === 'open') return 'allowed'
-  if (config.mode === 'misconfigured') return 'misconfigured'
+  if (config.mode !== 'basic') return 'misconfigured'
   const credentials = parseBasicAuthorization(authorizationHeader)
   if (!credentials) return 'unauthorized'
   // Evaluate both comparisons to avoid leaking which one failed through timing.

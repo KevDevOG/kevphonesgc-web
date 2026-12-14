@@ -4,7 +4,7 @@ Fuente de datos CSV que sincroniza automáticamente los dispositivos de kevphone
 
 - **URL:** `https://kevphones.es/api/feeds/meta`
 - **Formato:** CSV UTF-8 separado por comas (RFC 4180), con una fila por unidad física.
-- **Protección opcional:** autenticación HTTP básica (usuario y contraseña), que es el método que documenta Meta para los feeds programados.
+- **Autenticación HTTP básica obligatoria** (usuario y contraseña), que es el método que documenta Meta para los feeds programados. **No existe modo abierto:** si falta cualquiera de las dos credenciales, el endpoint responde 503 sin datos en todos los entornos y ni siquiera consulta Supabase.
 
 ## Origen de los datos
 
@@ -101,14 +101,18 @@ Cabeceras de diagnóstico: `X-Feed-Items`, `X-Feed-In-Stock`, `X-Feed-Out-Of-Sto
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Ya existe | Lectura pública del stock. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Ya existe (la usa el cotizador) | Recuento de verificación y vendidas recientes. Sin ella el feed funciona, pero rechaza (503) un inventario vacío y no marca las vendidas como `out of stock`. |
 | `NEXT_PUBLIC_SITE_URL` | Ya existe | Dominio de los enlaces. Si no es HTTPS válido, se usa `https://kevphones.es`. |
-| `META_FEED_USERNAME` | **Nueva, recomendada** | Usuario de autenticación básica (sin `:`). |
-| `META_FEED_PASSWORD` | **Nueva, recomendada** | Contraseña larga y aleatoria. |
+| `META_FEED_USERNAME` | **Nueva, obligatoria** | Usuario de autenticación básica (sin `:`). |
+| `META_FEED_PASSWORD` | **Nueva, obligatoria** | Contraseña aleatoria de **16 caracteres como mínimo**. |
 
-Hay que definir las dos variables de autenticación o ninguna. Si solo existe una, el endpoint responde 503 (falla cerrado) y Meta conserva el catálogo. Las credenciales viajan en la cabecera `Authorization`, nunca en la URL, así que no quedan en los registros de acceso. Se comparan en tiempo constante y nunca se registran.
+**Falla cerrado.** Si falta alguna de las dos variables (o las dos), el usuario contiene `:` o la contraseña tiene menos de 16 caracteres, el endpoint responde **503** `auth_config`. No envía datos de inventario, no consulta Supabase y no se puede cachear. Meta registra un error de subida y conserva el catálogo. La comprobación se hace antes de cualquier acceso a datos.
+
+Las credenciales viajan en la cabecera `Authorization`, nunca en la URL, así que no quedan en los registros de acceso. Se comparan en tiempo constante y nunca se registran.
+
+**Orden de despliegue:** crea las dos variables en Vercel **antes** de desplegar. Si no, el endpoint responderá 503 hasta que existan, sin otro efecto.
 
 ## Conexión en Commerce Manager (tras desplegar)
 
-1. Comprueba el feed: `curl -u USUARIO:CONTRASEÑA -i https://kevphones.es/api/feeds/meta`. Debe dar 200, `text/csv` y una fila por unidad. Sin credenciales debe dar 401.
+1. Comprueba el feed: `curl -u USUARIO:CONTRASEÑA -i https://kevphones.es/api/feeds/meta`. Debe dar 200, `text/csv` y una fila por unidad. Sin credenciales o con credenciales incorrectas debe dar 401; si da 503 `auth_config`, faltan las variables en Vercel.
 2. Abre [Commerce Manager](https://business.facebook.com/commerce) → catálogo **KevPhones GC · Stock** → **Catálogo** → **Fuentes de datos** → **Añadir artículos** → **Fuente de datos (subida masiva)**.
 3. Elige **Subidas programadas** e introduce la URL `https://kevphones.es/api/feeds/meta`. En los campos de inicio de sesión del feed, pon `META_FEED_USERNAME` y `META_FEED_PASSWORD`.
 4. Frecuencia: **cada hora**, el mínimo que admite Meta. Modo: **Reemplazar** (*Replace*), que es el predeterminado. No uses solo *Update*, porque no borra artículos.

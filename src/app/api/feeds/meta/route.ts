@@ -48,14 +48,15 @@ function unavailable(reason: string): Response {
  * GET /api/feeds/meta
  *
  * CSV data feed for Meta Commerce Manager (catalogue "KevPhones GC · Stock").
- * Optional HTTP Basic auth: set META_FEED_USERNAME and META_FEED_PASSWORD and
- * enter the same values in the scheduled feed. See docs/META-CATALOG-FEED.md.
+ * Mandatory HTTP Basic auth: META_FEED_USERNAME and META_FEED_PASSWORD must be
+ * set (otherwise 503, fail closed) and entered in the scheduled feed.
+ * See docs/META-CATALOG-FEED.md.
  */
 export async function GET(request: Request): Promise<Response> {
   const authConfig = resolveFeedAuthConfig(process.env.META_FEED_USERNAME, process.env.META_FEED_PASSWORD)
   const auth = checkFeedAuth(authConfig, request.headers.get('authorization'))
   if (auth === 'misconfigured') {
-    console.error('[Meta feed] Basic auth misconfigured: set both META_FEED_USERNAME and META_FEED_PASSWORD (username without ":"), or neither.')
+    console.error('[Meta feed] Basic auth is mandatory: set META_FEED_USERNAME (without ":") and META_FEED_PASSWORD (at least 16 characters). Refusing to serve the feed.')
     return unavailable('auth_config')
   }
   if (auth === 'unauthorized') {

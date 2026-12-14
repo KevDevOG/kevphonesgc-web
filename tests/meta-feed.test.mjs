@@ -359,23 +359,32 @@ describe('Meta feed — empty inventory vs failures', () => {
 })
 
 describe('Meta feed — HTTP Basic auth', () => {
-  test('no credentials configured → open feed', () => {
-    assert.equal(checkFeedAuth(resolveFeedAuthConfig(undefined, undefined), null), 'allowed')
-    assert.equal(checkFeedAuth(resolveFeedAuthConfig('', ''), null), 'allowed')
+  const STRONG = 'p4ss:with:colons-and-length'
+
+  test('BOTH credentials missing → never open: misconfigured (fail closed), with or without a header', () => {
+    for (const [user, pass] of [[undefined, undefined], ['', ''], ['   ', '']]) {
+      const config = resolveFeedAuthConfig(user, pass)
+      assert.equal(config.mode, 'misconfigured')
+      assert.equal(checkFeedAuth(config, null), 'misconfigured')
+      assert.equal(checkFeedAuth(config, basic('', '')), 'misconfigured')
+      assert.equal(checkFeedAuth(config, basic('anyone', 'anything-long-enough')), 'misconfigured')
+    }
   })
 
-  test('only one of the two variables → misconfigured (fail closed)', () => {
+  test('only one variable, a ":" in the username or a short password → misconfigured (fail closed)', () => {
     assert.equal(resolveFeedAuthConfig('meta', undefined).mode, 'misconfigured')
-    assert.equal(resolveFeedAuthConfig(undefined, 's3cret').mode, 'misconfigured')
-    assert.equal(resolveFeedAuthConfig('me:ta', 's3cret').mode, 'misconfigured')
-    assert.equal(checkFeedAuth({ mode: 'misconfigured' }, basic('meta', 's3cret')), 'misconfigured')
+    assert.equal(resolveFeedAuthConfig(undefined, STRONG).mode, 'misconfigured')
+    assert.equal(resolveFeedAuthConfig('me:ta', STRONG).mode, 'misconfigured')
+    assert.equal(resolveFeedAuthConfig('meta', 'short-pass').mode, 'misconfigured')
+    assert.equal(checkFeedAuth({ mode: 'misconfigured' }, basic('meta', STRONG)), 'misconfigured')
   })
 
   test('correct credentials are accepted; anything else is rejected', () => {
-    const config = resolveFeedAuthConfig('meta', 'p4ss:with:colons')
-    assert.equal(checkFeedAuth(config, basic('meta', 'p4ss:with:colons')), 'allowed')
+    const config = resolveFeedAuthConfig('meta', STRONG)
+    assert.equal(config.mode, 'basic')
+    assert.equal(checkFeedAuth(config, basic('meta', STRONG)), 'allowed')
     assert.equal(checkFeedAuth(config, basic('meta', 'wrong')), 'unauthorized')
-    assert.equal(checkFeedAuth(config, basic('other', 'p4ss:with:colons')), 'unauthorized')
+    assert.equal(checkFeedAuth(config, basic('other', STRONG)), 'unauthorized')
     assert.equal(checkFeedAuth(config, null), 'unauthorized')
     assert.equal(checkFeedAuth(config, 'Bearer abc'), 'unauthorized')
     assert.equal(checkFeedAuth(config, 'Basic !!!'), 'unauthorized')
