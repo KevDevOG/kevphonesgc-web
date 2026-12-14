@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { PublicStockCard } from './PublicStockCard'
 import { PublicDeviceDetailModal } from './PublicDeviceDetailModal'
@@ -39,6 +39,12 @@ export type PublicStockItem = {
   custom_specs?: Record<string, any> | string | null
 }
 
+// Deep link used by external catalogues (e.g. Meta/WhatsApp): /stock?producto=<device id>
+const DEEP_LINK_PARAM = 'producto'
+const subscribeToNothing = () => () => {}
+const getDeepLinkedDeviceId = () => new URLSearchParams(window.location.search).get(DEEP_LINK_PARAM)
+const getServerDeepLinkedDeviceId = () => null
+
 interface PublicStockSectionProps {
   devices: PublicStockItem[]
   whatsappPhone: string | null
@@ -47,7 +53,17 @@ interface PublicStockSectionProps {
 }
 
 export function PublicStockSection({ devices, whatsappPhone, contactEnabled, lockedCategory }: PublicStockSectionProps) {
-  const [selectedDevice, setSelectedDevice] = useState<PublicStockItem | null>(null)
+  const [chosenDevice, setChosenDevice] = useState<PublicStockItem | null>(null)
+  const [deepLinkDismissed, setDeepLinkDismissed] = useState(false)
+  const deepLinkedDeviceId = useSyncExternalStore(subscribeToNothing, getDeepLinkedDeviceId, getServerDeepLinkedDeviceId)
+  const deepLinkedDevice = !deepLinkDismissed && deepLinkedDeviceId
+    ? devices.find(device => device.id === deepLinkedDeviceId) ?? null
+    : null
+  const selectedDevice = chosenDevice ?? deepLinkedDevice
+  const setSelectedDevice = (device: PublicStockItem | null) => {
+    setDeepLinkDismissed(true)
+    setChosenDevice(device)
+  }
   const [activeCategory, setActiveCategory] = useState<string>('Todos')
 
   const [searchText, setSearchText] = useState('')
