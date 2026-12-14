@@ -5,8 +5,11 @@ import assert from 'node:assert/strict'
 
 import {
   META_FEED_COLUMNS,
+  assessSkippedItems,
   buildMetaFeedItems,
   decideFeed,
+  isSafeSpecValue,
+  parseCustomSpecs,
   escapeCsvField,
   isUsableImageUrl,
   mapCondition,
@@ -291,7 +294,8 @@ describe('Meta feed — condition, images and content', () => {
   })
 
   test('devices without price, image or brand are skipped (Meta would reject them)', () => {
-    assert.deepEqual(build([device()], images()).skipped, [{ id: ID_A, reason: 'missing_image' }])
+    assert.deepEqual(build([device()], images()).skipped, [{ id: ID_A, reason: 'missing_image', availability: 'in stock' }])
+    assert.deepEqual(build([], images(), [device()]).skipped, [{ id: ID_A, reason: 'missing_image', availability: 'out of stock' }])
     assert.equal(build([device({ listing_price: null, discount_price: null })]).skipped[0].reason, 'missing_price')
     assert.equal(build([device({ listing_price: 0 })]).skipped[0].reason, 'missing_price')
     assert.equal(build([device({ brand: '  ' })]).skipped[0].reason, 'missing_brand')
@@ -310,6 +314,45 @@ describe('Meta feed — condition, images and content', () => {
     assert.match(item.title, /^Samsung Galaxy S24 256GB/)
     assert.equal(item.product_type, 'Móviles > Android')
     assert.match(item.description, /RAM: 8GB/)
+  })
+
+  test('custom_specs: only known hardware keys with safe values reach Meta', () => {
+    const specs = {
+      RAM: '16GB',
+      'Procesador': 'Intel i7-12700H',
+      'Gráfica': 'RTX 3060',
+      'Tamaño de pantalla': '15,6"',
+      'IMEI': '356789104567890',
+      'Nº serie': 'F2LXK9ABCDEF',
+      'Precio compra': '300',
+      'Cliente': 'Juan Pérez',
+      'Notas internas': 'pantalla cambiada, margen 120',
+      'Proveedor': 'Wallapop',
+      'Color': 'Llamar al 600111222',
+      'Batería': 'contacto@example.com',
+      'Almacenamiento': '1TB (costó 80 €)',
+      'Placa base': 'https://intranet/ficha',
+    }
+    assert.deepEqual(parseCustomSpecs(specs), {
+      RAM: '16GB',
+      'Procesador': 'Intel i7-12700H',
+      'Gráfica': 'RTX 3060',
+      'Tamaño de pantalla': '15,6"',
+    })
+    assert.deepEqual(parseCustomSpecs(JSON.stringify({ imei: '1', ram: '8GB' })), { ram: '8GB' })
+
+    const csv = serializeMetaFeedCsv(build([device({ category: 'other', brand: 'Lenovo', model_name: 'Legion 5', custom_specs: specs })]).items)
+    for (const secret of ['356789104567890', 'F2LXK9ABCDEF', 'Precio compra', 'Juan', 'margen', 'Wallapop', '600111222', 'contacto@', 'costó', 'intranet']) {
+      assert.ok(!csv.includes(secret), `CSV must not contain ${secret}`)
+    }
+    assert.ok(csv.includes('Intel i7-12700H'))
+  })
+
+  test('isSafeSpecValue rejects identifiers, contacts, links and money', () => {
+    for (const ok of ['8GB', '1920x1080', '6000 mAh', 'M2 Pro', '15,6"', 'Wi-Fi + Cellular']) assert.equal(isSafeSpecValue(ok), true, ok)
+    for (const bad of ['356789104567890', '35 678910 4567890', '600 11 12 22', 'a@b.es', 'www.x.com', '300 €', '300 euros', '']) {
+      assert.equal(isSafeSpecValue(bad), false, bad)
+    }
   })
 })
 
@@ -348,13 +391,43 @@ describe('Meta feed — empty inventory vs failures', () => {
     assert.deepEqual(decideFeed({ publicRowCount: 3, verifiedAvailableCount: 4 }), { serve: false, reason: 'incomplete_public_view' })
   })
 
-  test('an empty public view that cannot be verified is refused', () => {
-    assert.deepEqual(decideFeed({ publicRowCount: 0, verifiedAvailableCount: null }), { serve: false, reason: 'unverified_empty_inventory' })
+  test('a newer unit appearing between queries (race) is tolerated', () => {
+    assert.deepEqual(decideFeed({ publicRowCount: 5, verifiedAvailableCount: 4 }), { serve: true, emptyInventory: false })
+  })
+})
+
+describe('Meta feed — skipped units never cause a mass withdrawal', () => {
+  const skips = (n, availability = 'in stock') =>
+    Array.from({ length: n }, (_, i) => ({ id: `id-${i}`, reason: 'missing_image', availability }))
+
+  test('a few skipped units are tolerated (normal day-to-day)', () => {
+    assert.deepEqual(assessSkippedItems(10, skips(3)), { serve: true })
+    assert.deepEqual(assessSkippedItems(40, skips(10)), { serve: true })
+    assert.deepEqual(assessSkippedItems(0, []), { serve: true })
   })
 
-  test('a non-empty public view is served even without verification; a newer unit (race) is tolerated', () => {
-    assert.deepEqual(decideFeed({ publicRowCount: 2, verifiedAvailableCount: null }), { serve: true, emptyInventory: false })
-    assert.deepEqual(decideFeed({ publicRowCount: 5, verifiedAvailableCount: 4 }), { serve: true, emptyInventory: false })
+  test('more than max(3, 25 %) skipped available units → refused', () => {
+    assert.equal(assessSkippedItems(10, skips(4)).serve, false)
+    assert.equal(assessSkippedItems(40, skips(11)).serve, false)
+    assert.deepEqual(assessSkippedItems(40, skips(11)), { serve: false, reason: 'too_many_skipped', skippedInStock: 11, limit: 10 })
+  })
+
+  test('every available unit skipped → refused, even in a tiny catalogue', () => {
+    assert.equal(assessSkippedItems(1, skips(1)).serve, false)
+    assert.equal(assessSkippedItems(2, skips(2)).serve, false)
+    assert.equal(assessSkippedItems(3, skips(3)).serve, false)
+    assert.equal(assessSkippedItems(2, skips(1)).serve, true)
+  })
+
+  test('skipped sold units do not count (they are already unavailable)', () => {
+    assert.deepEqual(assessSkippedItems(2, skips(20, 'out of stock')), { serve: true })
+  })
+
+  test('the threshold is computed from the real build result', () => {
+    const rows = [device(), device({ device_id: ID_B })]
+    const { skipped } = build(rows, images())
+    assert.equal(skipped.length, 2)
+    assert.equal(assessSkippedItems(rows.length, skipped).serve, false)
   })
 })
 

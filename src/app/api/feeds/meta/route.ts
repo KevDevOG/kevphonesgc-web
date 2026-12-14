@@ -1,4 +1,5 @@
 import {
+  assessSkippedItems,
   buildMetaFeedItems,
   decideFeed,
   serializeMetaFeedCsv,
@@ -75,12 +76,8 @@ export async function GET(request: Request): Promise<Response> {
     source = await getMetaFeedSourceData()
   } catch (error) {
     const stage = error instanceof MetaFeedSourceError ? error.stage : 'unknown'
-    console.error('[Meta feed] Public catalogue query failed, refusing to serve a partial feed. Stage:', stage)
+    console.error('[Meta feed] A source query failed, refusing to serve a possibly incomplete feed. Stage:', stage)
     return unavailable('source')
-  }
-
-  if (source.degraded.length > 0) {
-    console.warn('[Meta feed] Degraded server-side checks:', source.degraded.join(', '))
   }
 
   const decision = decideFeed({
@@ -103,7 +100,17 @@ export async function GET(request: Request): Promise<Response> {
   )
 
   if (skipped.length > 0) {
-    console.warn('[Meta feed] Skipped devices:', skipped.map(skip => `${skip.id}:${skip.reason}`).join(', '))
+    console.warn('[Meta feed] Skipped devices:', skipped.map(skip => `${skip.id}:${skip.availability}:${skip.reason}`).join(', '))
+  }
+
+  const skipDecision = assessSkippedItems(source.inStock.length, skipped)
+  if (!skipDecision.serve) {
+    console.error('[Meta feed] Refusing to serve feed: too many available units would be removed from Meta.', {
+      skippedInStock: skipDecision.skippedInStock,
+      limit: skipDecision.limit,
+      publicRows: source.inStock.length,
+    })
+    return unavailable(skipDecision.reason)
   }
 
   const inStockCount = items.filter(item => item.availability === 'in stock').length
@@ -119,7 +126,6 @@ export async function GET(request: Request): Promise<Response> {
       'X-Feed-Out-Of-Stock': String(items.length - inStockCount),
       'X-Feed-Skipped': String(skipped.length),
       'X-Feed-Empty-Inventory': decision.emptyInventory ? 'true' : 'false',
-      'X-Feed-Degraded': source.degraded.length > 0 ? source.degraded.join(',') : 'none',
     },
   })
 }

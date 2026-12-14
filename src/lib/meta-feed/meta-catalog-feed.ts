@@ -87,7 +87,11 @@ export type MetaFeedItem = {
   custom_label_3: string
 }
 
-export type MetaFeedSkip = { id: string; reason: 'missing_price' | 'missing_image' | 'missing_brand' | 'missing_title' | 'invalid_id' }
+export type MetaFeedSkip = {
+  id: string
+  reason: 'missing_price' | 'missing_image' | 'missing_brand' | 'missing_title' | 'invalid_id'
+  availability: MetaFeedAvailability
+}
 
 export type MetaFeedBuildResult = {
   items: MetaFeedItem[]
@@ -214,6 +218,48 @@ export function mapCondition(condition: string): 'new' | 'used' {
   return condition === 'sealed' ? 'new' : 'used'
 }
 
+function normalizeKey(key: string): string {
+  return key.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * custom_specs accepts free-form rows in the admin ("+ Añadir especificación"),
+ * so only well-known hardware specification keys are exported to Meta. Any
+ * other key (e.g. "IMEI", "Nº serie", "Precio compra", "Cliente", "Notas")
+ * is dropped. Keys are compared without case or accents.
+ */
+const PUBLIC_SPEC_KEYS = new Set([
+  'ram', 'memoria', 'memoria ram',
+  'almacenamiento', 'capacidad',
+  'color',
+  'procesador', 'cpu', 'chip',
+  'grafica', 'gpu', 'tarjeta grafica',
+  'tamano de pantalla', 'pantalla', 'resolucion',
+  'placa base', 'fuente de alimentacion',
+  'sistema operativo', 'conectividad', 'bateria', 'camara',
+  'tamano', 'peso', 'dimensiones',
+])
+
+const MAX_SPEC_VALUE_LENGTH = 80
+
+/**
+ * Even for allowed keys, values that look like identifiers or contact/money
+ * data are dropped: 8+ consecutive digits (IMEI, serial, phone), e-mails,
+ * URLs and currency amounts.
+ */
+export function isSafeSpecValue(value: string): boolean {
+  if (!value || value.length > MAX_SPEC_VALUE_LENGTH) return false
+  if (/\d{8,}/.test(value.replace(/[\s.-]/g, ''))) return false
+  if (/@/.test(value)) return false
+  if (/https?:|www\./i.test(value)) return false
+  if (/[€$£]|\beur(os?)?\b/i.test(value)) return false
+  return true
+}
+
+export function isPublicSpecKey(key: string): boolean {
+  return PUBLIC_SPEC_KEYS.has(normalizeKey(key))
+}
+
 export function parseCustomSpecs(specs: MetaFeedDeviceRow['custom_specs']): Record<string, string> {
   let source: unknown = specs
   if (typeof specs === 'string') {
@@ -230,7 +276,9 @@ export function parseCustomSpecs(specs: MetaFeedDeviceRow['custom_specs']): Reco
     if (val === null || val === undefined || typeof val === 'object') continue
     const cleanKey = cleanText(key)
     const cleanVal = cleanText(val)
-    if (cleanKey && cleanVal) result[cleanKey] = cleanVal
+    if (!cleanKey || !cleanVal) continue
+    if (!isPublicSpecKey(cleanKey) || !isSafeSpecValue(cleanVal)) continue
+    result[cleanKey] = cleanVal
   }
   return result
 }
@@ -403,19 +451,19 @@ export function buildMetaFeedItem(
   availability: MetaFeedAvailability = 'in stock'
 ): MetaFeedItem | MetaFeedSkip {
   const id = cleanText(device.device_id)
-  if (!UUID_PATTERN.test(id)) return { id, reason: 'invalid_id' }
+  if (!UUID_PATTERN.test(id)) return { id, reason: 'invalid_id', availability }
 
   const title = buildTitle(device)
-  if (!title) return { id, reason: 'missing_title' }
+  if (!title) return { id, reason: 'missing_title', availability }
 
   const brand = cleanText(device.brand)
-  if (!brand) return { id, reason: 'missing_brand' }
+  if (!brand) return { id, reason: 'missing_brand', availability }
 
   const price = resolvePrice(device)
-  if (price === null) return { id, reason: 'missing_price' }
+  if (price === null) return { id, reason: 'missing_price', availability }
 
   const imageUrls = resolveImages(device, images)
-  if (imageUrls.length === 0) return { id, reason: 'missing_image' }
+  if (imageUrls.length === 0) return { id, reason: 'missing_image', availability }
 
   const now = options.now ?? new Date()
   const conditionLabel = CONDITION_LABELS[device.condition] || cleanText(device.condition)
@@ -531,39 +579,59 @@ export function serializeMetaFeedCsv(items: MetaFeedItem[]): string {
 }
 
 export type FeedDecisionInput = {
-  /** Rows returned by the public `public_stock` view (query succeeded). */
+  /** Rows returned by the public `public_stock` view (query succeeded, all pages). */
   publicRowCount: number
-  /**
-   * Independent server-side count of available + published devices of active
-   * models, or null when that verification could not run.
-   */
-  verifiedAvailableCount: number | null
+  /** Independent server-side count of available + published devices of active models. */
+  verifiedAvailableCount: number
 }
 
 export type FeedDecision =
   | { serve: true; emptyInventory: boolean }
-  | { serve: false; reason: 'incomplete_public_view' | 'unverified_empty_inventory' }
+  | { serve: false; reason: 'incomplete_public_view' }
 
 /**
- * Distinguishes the three situations that matter before handing a file to a
- * Meta "Replace" schedule (which deletes every product missing from it):
+ * Distinguishes the situations that matter before handing a file to a Meta
+ * "Replace" schedule (which deletes every product missing from it):
  *
- * - Query failure: handled before this function (the route answers 503).
+ * - Query failure (any query, including the verification count and the
+ *   recently sold units): handled before this function → the route answers 503.
  * - Incomplete answer: the public view returned fewer units than the
  *   inventory really has (RLS/grant change, row limit, race) → refuse.
  * - Legitimate zero: the public view returned 0 AND the independent count
  *   confirms 0 → serve (sold units still appear as "out of stock").
- *
- * An empty public view that cannot be verified is refused, so a silent
- * misconfiguration can never wipe the catalogue.
  */
 export function decideFeed({ publicRowCount, verifiedAvailableCount }: FeedDecisionInput): FeedDecision {
-  if (verifiedAvailableCount === null) {
-    if (publicRowCount === 0) return { serve: false, reason: 'unverified_empty_inventory' }
-    return { serve: true, emptyInventory: false }
-  }
   if (publicRowCount < verifiedAvailableCount) {
     return { serve: false, reason: 'incomplete_public_view' }
   }
   return { serve: true, emptyInventory: publicRowCount === 0 }
+}
+
+/** Up to this many available units may be skipped (no photo, no price…) before the feed is refused. */
+export const MAX_SKIPPED_ABSOLUTE = 3
+/** …or this share of the available units, whichever is larger. */
+export const MAX_SKIPPED_RATIO = 0.25
+
+export type SkipDecision =
+  | { serve: true }
+  | { serve: false; reason: 'too_many_skipped'; skippedInStock: number; limit: number }
+
+/**
+ * Skipped units are missing from the file, so a Replace upload deletes them.
+ * One or two units without a photo is normal day-to-day; many at once points
+ * to a systemic problem (storage, data migration…) that would wipe a large
+ * part of the catalogue, so the whole feed is refused instead (503) and Meta
+ * keeps the previous catalogue until it is fixed.
+ */
+export function assessSkippedItems(inStockRowCount: number, skipped: MetaFeedSkip[]): SkipDecision {
+  const skippedInStock = skipped.filter(skip => skip.availability === 'in stock').length
+  const limit = Math.min(
+    Math.max(MAX_SKIPPED_ABSOLUTE, Math.floor(inStockRowCount * MAX_SKIPPED_RATIO)),
+    // Never allow every available unit to disappear at once.
+    Math.max(inStockRowCount - 1, 0)
+  )
+  if (skippedInStock > limit) {
+    return { serve: false, reason: 'too_many_skipped', skippedInStock, limit }
+  }
+  return { serve: true }
 }
