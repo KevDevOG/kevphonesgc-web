@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { getMacbookConfigError } from '@/lib/devices/macbook-compatibility'
 
 export async function createDeviceAction(prevState: any, formData: FormData) {
   const supabase = await createClient()
@@ -272,23 +273,26 @@ export async function createDeviceAction(prevState: any, formData: FormData) {
     if (memory && !variants?.some(v => v.variant_type === 'memory' && v.value === memory)) {
       return { error: 'La memoria seleccionada no es válida para este modelo.' }
     }
+  }
 
-    if (model.category === 'macbook' && chip) {
-      const { data: compatibilities } = await supabase
-        .from('device_variant_compatibility')
-        .select('child_variant_type, child_value')
-        .eq('model_id', modelId)
-        .eq('parent_variant_type', 'chip')
-        .eq('parent_value', chip)
-      
-      if (memory && !compatibilities?.some(c => c.child_variant_type === 'memory' && c.child_value === memory)) {
-        return { error: 'La memoria seleccionada no es compatible con el procesador seleccionado.' }
-      }
-      
-      if (storage && !compatibilities?.some(c => c.child_variant_type === 'storage' && c.child_value === storage)) {
-        return { error: 'La capacidad seleccionada no es compatible con el procesador seleccionado.' }
-      }
+  // Outside the block above on purpose: it is skipped when every variant field is empty
+  if (model.category === 'macbook') {
+    const { data: compatibilities, error: compatibilityError } = await supabase
+      .from('device_variant_compatibility')
+      .select('child_variant_type, child_value')
+      .eq('model_id', modelId)
+      .eq('parent_variant_type', 'chip')
+      .eq('parent_value', chip ?? '')
+
+    if (compatibilityError) {
+      console.error('[devices] MacBook compatibility query failed:', compatibilityError)
     }
+
+    const configError = getMacbookConfigError(
+      { chip, memory, storage },
+      compatibilityError ? null : compatibilities
+    )
+    if (configError) return { error: configError }
   }
 
   const validConditions = ['sealed', 'like_new', 'good', 'marked']
@@ -755,23 +759,26 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     if (memory && !variants?.some(v => v.variant_type === 'memory' && v.value === memory)) {
       return { error: 'La memoria seleccionada no es válida para este modelo.' }
     }
+  }
 
-    if (model.category === 'macbook' && chip) {
-      const { data: compatibilities } = await supabase
-        .from('device_variant_compatibility')
-        .select('child_variant_type, child_value')
-        .eq('model_id', modelId)
-        .eq('parent_variant_type', 'chip')
-        .eq('parent_value', chip)
-      
-      if (memory && !compatibilities?.some(c => c.child_variant_type === 'memory' && c.child_value === memory)) {
-        return { error: 'La memoria seleccionada no es compatible con el procesador seleccionado.' }
-      }
-      
-      if (storage && !compatibilities?.some(c => c.child_variant_type === 'storage' && c.child_value === storage)) {
-        return { error: 'La capacidad seleccionada no es compatible con el procesador seleccionado.' }
-      }
+  // Outside the block above on purpose: it is skipped when every variant field is empty
+  if (model.category === 'macbook') {
+    const { data: compatibilities, error: compatibilityError } = await supabase
+      .from('device_variant_compatibility')
+      .select('child_variant_type, child_value')
+      .eq('model_id', modelId)
+      .eq('parent_variant_type', 'chip')
+      .eq('parent_value', chip ?? '')
+
+    if (compatibilityError) {
+      console.error('[devices] MacBook compatibility query failed:', compatibilityError)
     }
+
+    const configError = getMacbookConfigError(
+      { chip, memory, storage },
+      compatibilityError ? null : compatibilities
+    )
+    if (configError) return { error: configError }
   }
 
   const validConditions = ['sealed', 'like_new', 'good', 'marked']

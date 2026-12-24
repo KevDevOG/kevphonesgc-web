@@ -57,9 +57,13 @@ export default async function EditDevicePage({ params }: PageProps) {
     .eq('active', true)
     .order('sort_order', { ascending: true })
 
-  const { data: compatibilities } = await supabase
+  const { data: compatibilities, error: compatibilityError } = await supabase
     .from('device_variant_compatibility')
     .select('id, model_id, parent_variant_type, parent_value, child_variant_type, child_value')
+
+  if (compatibilityError) {
+    console.error('Error fetching MacBook compatibilities:', compatibilityError)
+  }
 
   const { data: catalogImages } = await supabase
     .from('device_model_catalog_images')
