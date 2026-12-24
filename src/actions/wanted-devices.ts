@@ -3,6 +3,7 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { verifyAdmin } from '@/lib/auth/admin'
+import { buildWantedRequestId } from '@/lib/wanted-devices/request-id'
 import { revalidatePath } from 'next/cache'
 
 export type WantedDeviceSource = 'home' | 'stock' | 'iphone_stock'
@@ -28,7 +29,7 @@ export type SubmitWantedDeviceResult = {
 }
 
 function normalizeText(value: string | null | undefined, maxLength: number): string | null {
-  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') return null
   const trimmed = value.trim()
   if (!trimmed) return null
   const collapsed = trimmed.replace(/[ \t]+/g, ' ')
@@ -36,7 +37,7 @@ function normalizeText(value: string | null | undefined, maxLength: number): str
 }
 
 function normalizeNotes(value: string | null | undefined, maxLength: number): string | null {
-  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') return null
   const trimmed = value.trim()
   if (!trimmed) return null
   return trimmed.slice(0, maxLength)
@@ -58,7 +59,7 @@ export async function submitWantedDeviceAction(
 
   // 3. Normalization and basic presence checks
   const customerName = normalizeText(input.customer_name, 120)
-  const phone = (input.phone || '').trim()
+  const phone = typeof input.phone === 'string' ? input.phone.trim() : ''
   const model = normalizeText(input.model, 150)
   const source = input.source
 
@@ -108,12 +109,18 @@ export async function submitWantedDeviceAction(
     maxBudget = Math.round(parsed * 100) / 100
   }
 
-  // 7. Secure insertion via server-only admin client
+  // 7. Secure insertion via server-only admin client.
+  // The id is derived from the content so an accidental resend cannot create a second row.
+  const id = buildWantedRequestId([
+    customerName, digitsOnly, model, category, brand, storage, color, maxBudget, notes, source
+  ])
+
   try {
     const supabaseAdmin = createSupabaseAdminClient()
     const { error } = await supabaseAdmin
       .from('wanted_devices')
       .insert({
+        id,
         customer_name: customerName,
         phone,
         model,
@@ -126,6 +133,11 @@ export async function submitWantedDeviceAction(
         source,
         status: 'pending' // Always hardcoded to 'pending' on public creation
       })
+
+    // 23505 = unique_violation: this exact request is already saved
+    if (error?.code === '23505') {
+      return { success: true }
+    }
 
     if (error) {
       console.error('[submitWantedDeviceAction] DB Insert Error:', error)

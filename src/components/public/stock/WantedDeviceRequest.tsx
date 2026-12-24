@@ -4,6 +4,7 @@ import { useState, useId, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { submitWantedDeviceAction, WantedDeviceSource } from '@/actions/wanted-devices'
 import { trackWantedRequestSubmitted } from '@/lib/analytics/events'
+import { parseBudgetInput } from '@/lib/wanted-devices/budget'
 
 export interface WantedDeviceRequestProps {
   source: WantedDeviceSource
@@ -138,7 +139,7 @@ export function WantedDeviceRequest({ source, category }: WantedDeviceRequestPro
         brand: isIPhone ? 'Apple' : null,
         storage: storage.trim() || null,
         color: color.trim() || null,
-        max_budget: maxBudget.trim() ? Number(maxBudget.replace(/[^\d.,]/g, '').replace(',', '.')) : null,
+        max_budget: parseBudgetInput(maxBudget),
         notes: notes.trim() || null,
         source,
         website: honeypot
