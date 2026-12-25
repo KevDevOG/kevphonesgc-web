@@ -7,8 +7,11 @@ import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
 import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
 import { CatalogUnavailable } from '@/components/admin/layout/CatalogUnavailable'
+import { getCanaryDay } from '@/lib/devices/reservation'
+import { getPriceKey, type SavedPrice } from '@/lib/quotes/base-price-review'
 
-type BasePrice = { id: string; model_id: string; storage: string; min_price: number; max_price: number; active: boolean }
+type BasePrice = { id: string; model_id: string; storage: string; max_price: number; active: boolean; updated_at: string; reviewed_at: string | null }
+type Demand = { model_id: string; storage: string; quotes: number }
 type GlobalRule = { id: string; rule_type: string; rule_key: string; min_delta: number; max_delta: number; active: boolean; sort_order: number }
 
 export const metadata = {
@@ -23,13 +26,13 @@ export default async function QuoteAdminPage() {
     redirect('/admin/login')
   }
 
-  const catalog = await completeOrNull(Promise.all([
+  const [catalog, { data: demand, error: demandError }] = await Promise.all([completeOrNull(Promise.all([
     loadActiveModels(supabase, { category: 'iphone' }),
     loadActiveVariants(supabase, { category: 'iphone', types: ['storage'] }),
     fetchAllRows<BasePrice>('iphone_quote_base_prices', () =>
       supabase
         .from('iphone_quote_base_prices')
-        .select('id, model_id, storage, min_price, max_price, active', { count: 'exact' })
+        .select('id, model_id, storage, max_price, active, updated_at, reviewed_at', { count: 'exact' })
     ),
     // Global rules
     fetchAllRows<GlobalRule>('iphone_quote_adjustments', () =>
@@ -39,22 +42,22 @@ export default async function QuoteAdminPage() {
         .is('model_id', null),
       ['rule_type', 'sort_order']
     )
-  ]))
+  ])), supabase.rpc('get_quote_demand')])
   if (!catalog) return <CatalogUnavailable title="Cotizador" retryHref="/admin/cotizador" />
   const [models, variants, basePrices, globalRules] = catalog
 
-  // Sort base prices by model sort_order then variant sort_order
-  const sortedBasePrices = basePrices.sort((a, b) => {
-    const modelA = models.find(m => m.id === a.model_id)?.sort_order || 99
-    const modelB = models.find(m => m.id === b.model_id)?.sort_order || 99
-    
-    if (modelA !== modelB) return modelA - modelB
+  const savedPrices: Record<string, SavedPrice> = Object.fromEntries(basePrices.map(price => [getPriceKey(price.model_id, price.storage), {
+    max_price: price.max_price,
+    active: price.active,
+    version: price.updated_at,
+    reviewedOn: price.reviewed_at && getCanaryDay(new Date(price.reviewed_at))
+  }]))
 
-    const variantA = variants.find(v => v.model_id === a.model_id && v.value === a.storage)?.sort_order || 99
-    const variantB = variants.find(v => v.model_id === b.model_id && v.value === b.storage)?.sort_order || 99
-
-    return variantA - variantB
-  })
+  // Prices can be managed without the demand, but a failed read must not look like "no quotes"
+  if (demandError) console.error('[cotizador] get_quote_demand failed:', { code: demandError.code, message: demandError.message })
+  const quotesByKey: Record<string, number> | null = demandError
+    ? null
+    : Object.fromEntries((demand as Demand[]).map(row => [getPriceKey(row.model_id, row.storage), row.quotes]))
 
   return (
     <AdminPageShell>
@@ -70,7 +73,9 @@ export default async function QuoteAdminPage() {
         <QuoteBasePricesAdmin 
           models={models}
           variants={variants}
-          basePrices={sortedBasePrices}
+          prices={savedPrices}
+          demand={quotesByKey}
+          today={getCanaryDay()}
         />
         
         <QuoteGlobalAdjustmentsAdmin 

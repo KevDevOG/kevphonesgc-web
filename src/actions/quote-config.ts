@@ -2,14 +2,13 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
-import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
+import { getPriceSaveError, type PriceChangeInput } from '@/lib/quotes/base-price-review'
 
-export async function saveBasePricesBulk(prices: {
-  model_id: string
-  storage: string
-  ideal_price: number
-}[]) {
+/**
+ * Saves only the prices it receives, all of them or none. The database checks each configuration and
+ * that every price is still the one the administrator was looking at.
+ */
+export async function saveQuoteBasePrices(changes: PriceChangeInput[]): Promise<{ success: true } | { success: false; error: string }> {
   const supabase = await createClient()
 
   // Authenticate admin
@@ -18,91 +17,16 @@ export async function saveBasePricesBulk(prices: {
     return { success: false, error: 'No autorizado' }
   }
 
-  if (!Array.isArray(prices)) {
-    return { success: false, error: 'Formato de datos inválido' }
-  }
+  const { error } = await supabase.rpc('save_quote_base_prices', { p_changes: changes })
 
-  // Pre-fetch active iphone models and their variants to validate the inputs
-  // and the existing prices, to keep the active state of each one. A partial read must not save:
-  // a missing price would be taken as new and activated.
-  const catalog = await completeOrNull(Promise.all([
-    loadActiveModels(supabase, { category: 'iphone' }),
-    loadActiveVariants(supabase, { category: 'iphone', types: ['storage'] }),
-    fetchAllRows<{ id: string; model_id: string; storage: string; active: boolean }>('iphone_quote_base_prices', () =>
-      supabase
-        .from('iphone_quote_base_prices')
-        .select('id, model_id, storage, active', { count: 'exact' })
-    )
-  ]))
-  if (!catalog) {
-    return { success: false, error: 'No se ha podido comprobar el catálogo completo. No se ha guardado ningún precio. Inténtalo de nuevo.' }
-  }
-  const [models, variants, existingPrices] = catalog
-
-  const validModelIds = new Set(models.map(m => m.id))
-
-  // Validate EVERY row
-  const rowsToUpsert = []
-  const seenRows = new Set<string>()
-
-  for (const p of prices) {
-    if (!p.model_id || !p.storage) {
-      return { success: false, error: 'Faltan datos de modelo o almacenamiento' }
-    }
-
-    const duplicateKey = `${p.model_id}_${p.storage}`
-    if (seenRows.has(duplicateKey)) {
-      return { success: false, error: 'Se han enviado precios duplicados para el mismo modelo y almacenamiento' }
-    }
-    seenRows.add(duplicateKey)
-
-    if (typeof p.ideal_price !== 'number' || p.ideal_price < 30 || !Number.isFinite(p.ideal_price)) {
-      return { success: false, error: 'Precio ideal inválido (mínimo 30 €) en una de las filas' }
-    }
-    if (!validModelIds.has(p.model_id)) {
-      return { success: false, error: 'Modelo inválido o inactivo' }
-    }
-
-    const isValidVariant = variants.some(v => v.model_id === p.model_id && v.value === p.storage)
-    if (!isValidVariant) {
-      return { success: false, error: `Almacenamiento no válido para el modelo ${p.model_id}` }
-    }
-
-    const max_price = Number(p.ideal_price.toFixed(2))
-    const min_price = Number((p.ideal_price - 30).toFixed(2))
-
-    rowsToUpsert.push({
-      model_id: p.model_id,
-      storage: p.storage,
-      min_price,
-      max_price,
-      active: true // As per requirement: "Newly created rows should use active = true. Existing ... keep current active value." But upsert overrides. Let's fix this in a moment.
-    })
-  }
-
-  const existingMap = new Map()
-  existingPrices.forEach(ep => {
-    existingMap.set(`${ep.model_id}_${ep.storage}`, ep.active)
-  })
-
-  const finalRowsToUpsert = rowsToUpsert.map(row => {
-    const key = `${row.model_id}_${row.storage}`
-    const active = existingMap.has(key) ? existingMap.get(key) : true
-    return { ...row, active }
-  })
-
-  if (finalRowsToUpsert.length > 0) {
-    const { error } = await supabase
-      .from('iphone_quote_base_prices')
-      .upsert(finalRowsToUpsert, { onConflict: 'model_id,storage' })
-
-    if (error) {
-      console.error('Bulk upsert error:', error)
-      return { success: false, error: 'Error guardando los precios' }
-    }
-  }
-
+  // Also after an error: the page has to show the prices that are really saved
   revalidatePath('/admin/cotizador')
+
+  if (error) {
+    console.error('[quote-config] save_quote_base_prices failed:', { code: error.code, message: error.message, details: error.details })
+    return { success: false, error: getPriceSaveError(error) }
+  }
+
   return { success: true }
 }
 
