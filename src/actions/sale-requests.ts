@@ -2,10 +2,15 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { buildConvertedDeviceId } from '@/lib/sale-requests/device-id'
 
 const ADMIN_UUID = '76320352-4c29-42ad-a105-345e0b5928dd'
 
-export async function updateSaleRequestStatusAction(requestId: string, status: string) {
+/**
+ * Changes the status of a request by hand. If `expectedStatus` is given, the change is only made
+ * while the request still has that status, so an outdated list cannot undo a later change.
+ */
+export async function updateSaleRequestStatusAction(requestId: string, status: string, expectedStatus?: string) {
   const supabase = await createClient()
   
   const { data: { user } } = await supabase.auth.getUser()
@@ -21,18 +26,46 @@ export async function updateSaleRequestStatusAction(requestId: string, status: s
     return { error: 'Estado inválido' }
   }
 
-  const { error } = await supabase
+  // The conditions are part of the update itself, so a purchase completed at the same time in
+  // another tab cannot be overwritten. Repeating the current status does not touch updated_at.
+  let update = supabase
     .from('sale_requests')
     .update({ status })
     .eq('id', requestId)
+    .neq('status', 'purchased')
+    .neq('status', status)
+  if (expectedStatus) update = update.eq('status', expectedStatus)
+
+  const { data: updated, error } = await update.select('id')
 
   if (error) {
     console.error('Error updating sale request status:', error)
     return { error: 'No se pudo actualizar el estado de la solicitud. Inténtalo de nuevo.' }
   }
 
+  revalidatePath('/admin')
   revalidatePath('/admin/solicitudes')
   revalidatePath(`/admin/solicitudes/${requestId}`)
+
+  if (updated.length === 0) {
+    const { data: current, error: currentError } = await supabase
+      .from('sale_requests')
+      .select('status')
+      .eq('id', requestId)
+      .maybeSingle()
+
+    if (currentError) {
+      console.error('Error reading sale request status:', currentError)
+      return { error: 'No se pudo actualizar el estado de la solicitud. Inténtalo de nuevo.' }
+    }
+    if (!current) return { error: 'Solicitud no encontrada.' }
+    if (current.status === 'purchased') {
+      return { error: 'Esta solicitud ya se ha convertido en una compra y su estado no se puede cambiar.' }
+    }
+    if (current.status !== status) {
+      return { error: 'El estado de la solicitud ha cambiado. Revísala antes de continuar.' }
+    }
+  }
 
   return { success: true }
 }
@@ -120,7 +153,8 @@ export async function convertRequestToDeviceAction(requestId: string, formData: 
   }
 
   // 3. Register Device using RPC
-  const newDeviceId = crypto.randomUUID()
+  // The id depends on the request, so sending the conversion twice cannot create two devices.
+  const newDeviceId = buildConvertedDeviceId(requestId)
   
   const { error: rpcError } = await supabase.rpc('register_device', {
     p_id: newDeviceId,
@@ -148,7 +182,9 @@ export async function convertRequestToDeviceAction(requestId: string, formData: 
     p_seller_location: sellerLocation
   })
 
-  if (rpcError) {
+  const isAlreadyConverted = rpcError?.code === '23505' && rpcError.message.includes('devices_pkey')
+
+  if (rpcError && !isAlreadyConverted) {
     console.error('Error in register_device RPC during conversion:', rpcError)
     if (rpcError.message?.includes('duplicate key value') || rpcError.message?.includes('IMEI')) {
       return { error: 'Ya existe un dispositivo registrado con ese IMEI o número de serie.' }
@@ -170,6 +206,14 @@ export async function convertRequestToDeviceAction(requestId: string, formData: 
       partialSuccess: true, 
       deviceId: newDeviceId,
       error: 'El dispositivo se creó, pero no se pudo actualizar la solicitud. Revisa el stock antes de volver a intentarlo.' 
+    }
+  }
+
+  if (isAlreadyConverted) {
+    return {
+      partialSuccess: true,
+      deviceId: newDeviceId,
+      error: 'El dispositivo se creó en un intento anterior y no se ha duplicado. Revisa sus datos en el stock.'
     }
   }
 

@@ -5,6 +5,7 @@ import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { AdminDashboard, type DashboardAlert } from '@/components/admin/dashboard/AdminDashboard'
 import { getStockAge } from '@/lib/stock-age'
+import { getOverdueCutoff } from '@/lib/sale-requests/age'
 
 export const metadata = {
   title: 'KevPhonesGC Admin - Resumen'
@@ -50,7 +51,8 @@ export default async function AdminPage() {
     { data: capitalMovements },
     { data: historicalSales },
     { count: pendingWantedCount },
-    { count: pendingSaleRequestsCount }
+    { count: pendingSaleRequestsCount },
+    { count: overdueSaleRequestsCount }
   ] = await Promise.all([
     supabase.from('sales').select('id, device_id, final_sale_price, sold_at, created_at'),
     supabase.from('devices').select('id, purchase_price, purchased_at, status, created_at, device_models(name)'),
@@ -58,7 +60,8 @@ export default async function AdminPage() {
     supabase.from('capital_movements').select('id, movement_type, amount, movement_date, created_at'),
     supabase.from('historical_sales').select('id, product_name, purchase_date, purchase_price, sale_date, sale_price, gross_profit, created_at'),
     supabase.from('wanted_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-    supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new')
+    supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new'),
+    supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new').lt('updated_at', getOverdueCutoff().toISOString())
   ])
 
   // Parse arrays
@@ -299,14 +302,19 @@ export default async function AdminPage() {
 
   const finalSaleRequestsCount = pendingSaleRequestsCount ?? 0
   if (finalSaleRequestsCount > 0) {
+    const overdueCount = overdueSaleRequestsCount ?? 0
     alerts.push({
       id: 'sale-requests',
       title: 'Solicitudes de venta',
       count: finalSaleRequestsCount,
+      highlight: overdueCount > 0
+        ? `${overdueCount} ${overdueCount === 1 ? 'lleva' : 'llevan'} más de 24 h sin cambiar de estado`
+        : undefined,
       description: `${finalSaleRequestsCount} ${finalSaleRequestsCount === 1 ? 'solicitud nueva pendiente de revisión' : 'solicitudes nuevas pendientes de revisión'}`,
       href: '/admin/solicitudes',
       actionLabel: 'Ver solicitudes',
-      priority: 'high',
+      // Only requests received in the last 24 hours: a normal task, not a priority one
+      priority: overdueSaleRequestsCount === 0 ? 'medium' : 'high',
       icon: 'mark_email_unread',
     })
   }

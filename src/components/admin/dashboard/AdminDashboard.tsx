@@ -25,6 +25,8 @@ export type DashboardAlert = {
   id: string
   title: string
   count: number
+  /** Most urgent part of the alert, shown before the description. */
+  highlight?: string
   description: string
   href: string
   actionLabel: string
@@ -185,6 +187,9 @@ export function AdminDashboard({
                           {alert.count}
                         </span>
                       </div>
+                      {alert.highlight && (
+                        <p className="text-xs font-semibold text-red-400 mt-0.5">{alert.highlight}</p>
+                      )}
                       <p className="text-xs text-zinc-400 mt-0.5 line-clamp-2">
                         {alert.description}
                       </p>

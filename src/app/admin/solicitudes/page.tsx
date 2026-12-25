@@ -30,5 +30,5 @@ export default async function SaleRequestsPage() {
     console.error('Error fetching sale requests:', error)
   }
 
-  return <SaleRequestsList initialRequests={requests || []} />
+  return <SaleRequestsList initialRequests={requests || []} now={new Date().getTime()} />
 }

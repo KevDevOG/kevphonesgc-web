@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { updateSaleRequestStatusAction, deleteSaleRequestAction } from '@/actions/sale-requests'
 import { PurchaseFromRequestForm } from '@/components/admin/requests/PurchaseFromRequestForm'
 import { TradeInFromRequestForm } from '@/components/admin/requests/TradeInFromRequestForm'
+import { buildSaleRequestMessage, buildWhatsAppLink } from '@/lib/sale-requests/whatsapp'
 
 type DeviceModel = {
   id: string
@@ -231,13 +232,9 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
     }
   }
 
-  const getWhatsAppLink = (phone: string) => {
-    let cleanPhone = phone.replace(/[\s\-()]/g, '')
-    if (!cleanPhone) return null
-    return `https://wa.me/${cleanPhone.startsWith('+') ? cleanPhone.slice(1) : cleanPhone}`
-  }
-
-  const whatsappLink = getWhatsAppLink(request.customer_phone || '')
+  // Asking if the device is still available makes no sense once the request is closed
+  const isOpenRequest = request.status === 'new' || request.status === 'in_progress'
+  const whatsappLink = buildWhatsAppLink(request.customer_phone, isOpenRequest ? buildSaleRequestMessage(request) : undefined)
 
   const sectionTitleClass = "admin-request-detail__section-title"
   const rowClass = "admin-request-detail__row"
@@ -444,7 +441,7 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
               )}
             </div>
 
-            {whatsappLink && (
+            {whatsappLink ? (
               <a
                 href={whatsappLink}
                 target="_blank"
@@ -454,7 +451,7 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
                 <span aria-hidden="true" className="material-symbols-outlined text-[18px]">chat</span>
                 WhatsApp
               </a>
-            )}
+            ) : <p className="admin-request-detail__muted">El teléfono no es válido para abrir WhatsApp.</p>}
           </div>
         </section>
 

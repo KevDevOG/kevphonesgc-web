@@ -1,9 +1,12 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState, useTransition } from 'react'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import Link from 'next/link'
+import { updateSaleRequestStatusAction } from '@/actions/sale-requests'
+import { getSaleRequestAge } from '@/lib/sale-requests/age'
+import { buildSaleRequestMessage, buildWhatsAppLink } from '@/lib/sale-requests/whatsapp'
 
 type DeviceModel = {
   id: string
@@ -26,11 +29,14 @@ type SaleRequest = {
   device_condition?: string | null
   status: string
   created_at: string
+  updated_at: string
   device_models: DeviceModel | null
 }
 
 type SaleRequestsListProps = {
   initialRequests: SaleRequest[]
+  /** Server time in milliseconds, so the ages match in the server and in the browser. */
+  now: number
 }
 
 const statusLabels: Record<string, string> = {
@@ -74,11 +80,24 @@ function details(request: SaleRequest) {
   ].filter(Boolean).join(' · ')
 }
 
-export function SaleRequestsList({ initialRequests }: SaleRequestsListProps) {
+function age(request: SaleRequest, now: number) {
+  const result = getSaleRequestAge(request, now)
+  if (!result) return null
+  return (
+    <span className="admin-requests__age" data-level={result.level}>
+      {result.label}{result.isOverdue && <> · +24 h<span className="sr-only"> sin cambiar de estado</span></>}
+    </span>
+  )
+}
+
+export function SaleRequestsList({ initialRequests, now }: SaleRequestsListProps) {
   const searchId = useId()
   const [search, setSearch] = useState('')
   const [activeFilter, setActiveFilter] = useState('new')
   const [sortOrder, setSortOrder] = useState('recent')
+  const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [isPending, startTransition] = useTransition()
   const query = search.trim().toLocaleLowerCase('es')
 
   const filteredRequests = initialRequests.filter(request => {
@@ -110,6 +129,42 @@ export function SaleRequestsList({ initialRequests }: SaleRequestsListProps) {
     setSearch('')
     setActiveFilter('all')
     setSortOrder('recent')
+  }
+
+  const startProcess = (request: SaleRequest) => {
+    const customer = request.customer_name || 'cliente sin nombre'
+    setUpdatingId(request.id)
+    setFeedback(null)
+    startTransition(async () => {
+      try {
+        const result = await updateSaleRequestStatusAction(request.id, 'in_progress', 'new')
+        setFeedback(result.error
+          ? { type: 'error', text: `Solicitud de ${customer}: ${result.error}` }
+          : { type: 'success', text: `La solicitud de ${customer} está ahora en proceso.` })
+      } catch {
+        setFeedback({ type: 'error', text: `No se pudo actualizar la solicitud de ${customer}. Inténtalo de nuevo.` })
+      }
+    })
+  }
+
+  // WhatsApp opens with the message written but not sent, and never changes the status.
+  const quickActions = (request: SaleRequest, detailLink?: ReactNode) => {
+    if (request.status !== 'new' && request.status !== 'in_progress') return detailLink
+    const customer = request.customer_name || 'cliente sin nombre'
+    const whatsappLink = buildWhatsAppLink(request.customer_phone, buildSaleRequestMessage(request))
+    return <>
+      {whatsappLink ? (
+        <a className="admin-requests__whatsapp" href={whatsappLink} target="_blank" rel="noopener noreferrer">
+          <span aria-hidden="true" className="material-symbols-outlined">chat</span>WhatsApp<span className="sr-only"> a {customer} (se abre en otra pestaña)</span>
+        </a>
+      ) : <span className="admin-requests__no-whatsapp">Teléfono no válido para WhatsApp</span>}
+      {detailLink}
+      {request.status === 'new' && (
+        <button type="button" className="admin-requests__process" disabled={isPending} onClick={() => startProcess(request)}>
+          {isPending && updatingId === request.id ? 'Guardando...' : 'Marcar en proceso'}<span className="sr-only"> la solicitud de {customer}</span>
+        </button>
+      )}
+    </>
   }
 
   return (
@@ -146,12 +201,16 @@ export function SaleRequestsList({ initialRequests }: SaleRequestsListProps) {
           </div>
         </div>
 
+        <div aria-live="polite" className="admin-requests__live">
+          {feedback && <p className="admin-requests__feedback" data-type={feedback.type}>{feedback.text}</p>}
+        </div>
+
         {visibleRequests.length > 0 ? <>
           <ul className="admin-requests__mobile" aria-label="Solicitudes de venta">
             {visibleRequests.map(request => (
-              <li key={request.id}>
-                <Link href={`/admin/solicitudes/${request.id}`} className="admin-requests__card" data-status={request.status}>
-                  <div className="admin-requests__card-meta">{status(request)}{date(request)}</div>
+              <li key={request.id} className="admin-requests__card" data-status={request.status}>
+                <Link href={`/admin/solicitudes/${request.id}`} className="admin-requests__card-link">
+                  <div className="admin-requests__card-meta"><span>{status(request)} {age(request, now)}</span>{date(request)}</div>
                   <h3>{request.customer_name || 'Sin nombre'}</h3>
                   {(request.customer_phone || request.customer_location) && <p className="admin-requests__contact">{[request.customer_phone, request.customer_location].filter(Boolean).join(' · ')}</p>}
                   <p className="admin-requests__model">{request.device_models?.name || 'Modelo desconocido'}</p>
@@ -162,6 +221,7 @@ export function SaleRequestsList({ initialRequests }: SaleRequestsListProps) {
                     <span className="admin-requests__view">Ver <span className="sr-only">solicitud de {request.customer_name || 'cliente sin nombre'}</span><span aria-hidden="true" className="material-symbols-outlined">arrow_forward</span></span>
                   </div>
                 </Link>
+                <div className="admin-requests__actions">{quickActions(request)}</div>
               </li>
             ))}
           </ul>
@@ -178,8 +238,8 @@ export function SaleRequestsList({ initialRequests }: SaleRequestsListProps) {
                     <td><strong>{request.device_models?.name || 'Modelo desconocido'}</strong>{variant(request) && <span>{variant(request)}</span>}{details(request) && <span>{details(request)}</span>}</td>
                     <td className="admin-requests__estimate">{estimate(request)}</td>
                     <td>{status(request)}</td>
-                    <td>{date(request)}</td>
-                    <td><Link href={`/admin/solicitudes/${request.id}`}>Ver solicitud<span className="sr-only"> de {request.customer_name || 'cliente sin nombre'}</span></Link></td>
+                    <td>{date(request)}{age(request, now)}</td>
+                    <td><div className="admin-requests__actions">{quickActions(request, <Link href={`/admin/solicitudes/${request.id}`}>Ver solicitud<span className="sr-only"> de {request.customer_name || 'cliente sin nombre'}</span></Link>)}</div></td>
                   </tr>
                 ))}
               </tbody>
