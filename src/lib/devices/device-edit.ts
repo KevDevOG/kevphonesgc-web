@@ -34,7 +34,21 @@ const EDIT_ERRORS: Record<string, string> = {
 const PUBLISH_ERRORS: Record<string, string> = {
   device_not_found: 'El dispositivo no existe.',
   device_not_available: 'Solo se pueden publicar dispositivos en estado disponible.',
-  device_without_images: 'Añade al menos una foto real antes de publicar el dispositivo.'
+  device_without_images: 'Añade al menos una foto real antes de publicar el dispositivo.',
+  device_reserved: 'Este dispositivo está reservado. Libera la reserva para publicarlo.'
+}
+
+/** Errors raised by `hide_device`, `reserve_device`, `release_device` and by deleting a reserved device. */
+const STOCK_ERRORS: Record<string, string> = {
+  device_not_found: 'El dispositivo ya no existe.',
+  device_not_available: 'Este dispositivo ya está vendido. No se ha hecho ningún cambio.',
+  device_reserved: 'Este dispositivo está reservado. Libera la reserva antes de eliminarlo.',
+  device_already_reserved: 'Este dispositivo ya está reservado. Recarga la página para ver la reserva.',
+  device_not_reserved: 'Este dispositivo ya no está reservado. Recarga la página para ver su estado.',
+  reservation_changed: 'La reserva ha cambiado desde que abriste la página. Recárgala para ver la actual.',
+  reservation_date_past: 'La fecha de vencimiento no puede ser anterior a hoy.',
+  reservation_note_too_long: 'La nota es demasiado larga.',
+  device_without_images: 'No se puede publicar sin fotos. La reserva sigue activa: libérala dejándolo oculto o añade una foto.'
 }
 
 type DatabaseError = { code?: string; message?: string; details?: string | null }
@@ -56,4 +70,12 @@ export function getDevicePublishError({ code, message = '' }: DatabaseError): st
   if (Object.hasOwn(PUBLISH_ERRORS, message)) return PUBLISH_ERRORS[message]
   if (isUnconfirmed(code)) return 'No se ha podido confirmar si el dispositivo se ha publicado. Recarga la página y compruébalo.'
   return 'No se pudo publicar el dispositivo. Inténtalo de nuevo.'
+}
+
+export const STOCK_CHANGE_UNCONFIRMED_ERROR = 'No se ha podido confirmar si el cambio se ha hecho. Recarga la página y compruébalo.'
+
+export function getDeviceStockError({ code, message = '' }: DatabaseError): string {
+  if (Object.hasOwn(STOCK_ERRORS, message)) return STOCK_ERRORS[message]
+  if (isUnconfirmed(code)) return STOCK_CHANGE_UNCONFIRMED_ERROR
+  return 'No se pudo completar el cambio. Inténtalo de nuevo.'
 }

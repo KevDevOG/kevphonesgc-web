@@ -45,6 +45,7 @@ type Props = {
   monthlyExpenses: number
   monthlyFinalProfit: number
   availableStockCount: number
+  reservedCount: number
   profitEvolution: ProfitEvo[]
   recentActivities: Activity[]
   alerts?: DashboardAlert[]
@@ -88,6 +89,7 @@ export function AdminDashboard({
   monthlyExpenses,
   monthlyFinalProfit,
   availableStockCount,
+  reservedCount,
   profitEvolution,
   recentActivities,
   alerts = []
@@ -118,7 +120,7 @@ export function AdminDashboard({
         <AdminPageHeader title="Inicio" subtitle="Resumen operativo de KevPhonesGC" action={<p className="admin-dashboard__period">{monthLabel}</p>} />
 
         <section aria-label="Indicadores principales" className="admin-dashboard__kpis">
-          <div><h3>Stock disponible</h3><strong>{availableStockCount}</strong><p>Dispositivos disponibles</p></div>
+          <div><h3>En stock</h3><strong>{availableStockCount}</strong><p>{reservedCount === 0 ? 'Dispositivos disponibles' : `${availableStockCount - reservedCount} disponibles · ${reservedCount} ${reservedCount === 1 ? 'reservado' : 'reservados'}`}</p></div>
           <div><h3>Ventas del mes</h3><strong>{formatCurrency(monthlySalesRevenue)}</strong><p>{monthlySoldCount === 1 ? '1 vendido' : `${monthlySoldCount} vendidos`}</p></div>
           <div className="admin-dashboard__kpi-primary" data-tone={financialTone(monthlyFinalProfit)}><h3>Beneficio del mes</h3><strong data-tone={financialTone(monthlyFinalProfit)}>{monthlyFinalProfit > 0 ? '+' : ''}{formatCurrency(monthlyFinalProfit)}</strong><p>Después de gastos</p></div>
           <div className="admin-dashboard__kpi-primary admin-dashboard__kpi-capital"><h3>Capital total</h3><strong>{formatCurrency(totalCapital)}</strong><p>Efectivo y capital en stock</p></div>

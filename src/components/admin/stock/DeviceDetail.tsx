@@ -3,11 +3,14 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { deleteDeviceAction, publishDeviceAction } from '@/actions/devices'
+import { deleteDeviceAction, hideDeviceAction, publishDeviceAction } from '@/actions/devices'
 import { EditTradeInForm } from '@/components/admin/stock/EditTradeInForm'
 import { CancelTradeInDialog } from '@/components/admin/stock/CancelTradeInDialog'
 import { StoryGeneratorModal } from '@/components/admin/stock/StoryGeneratorModal'
 import { getStockAge } from '@/lib/stock-age'
+import { getReservation } from '@/lib/devices/reservation'
+import { STOCK_CHANGE_UNCONFIRMED_ERROR } from '@/lib/devices/device-edit'
+import { ReservationDialog } from '@/components/admin/stock/ReservationDialog'
 
 type Device = {
   id: string
@@ -37,6 +40,9 @@ type Device = {
   purchased_at: string
   status: string
   is_published: boolean
+  reserved_at: string | null
+  reserved_until: string | null
+  reservation_note: string | null
   internal_notes: string | null
   custom_product_type?: string | null
   custom_specs?: Record<string, any> | string | null
@@ -206,6 +212,8 @@ export function DeviceDetail({
   const [isPublishing, setIsPublishing] = useState(false)
   const [publishError, setPublishError] = useState<string | null>(null)
 
+  const [showReservation, setShowReservation] = useState(false)
+
   const [isEditingTradeIn, setIsEditingTradeIn] = useState(false)
   const [isCancelingTradeIn, setIsCancelingTradeIn] = useState(false)
 
@@ -216,25 +224,30 @@ export function DeviceDetail({
   const handleDelete = async () => {
     setIsDeleting(true)
     setDeleteError(null)
-    const result = await deleteDeviceAction(device.id)
-    if (result.error) {
+    try {
+      const result = await deleteDeviceAction(device.id)
+      if (!result.error) return router.push('/admin/stock')
       setDeleteError(result.error)
-      setIsDeleting(false)
-      setShowConfirmDelete(false)
-    } else {
-      router.push('/admin/stock')
+    } catch {
+      setDeleteError(STOCK_CHANGE_UNCONFIRMED_ERROR)
     }
+    // The confirmation stays open: the error is shown inside it
+    setIsDeleting(false)
   }
 
-  const handlePublish = async () => {
+  const handlePublication = async () => {
     setIsPublishing(true)
     setPublishError(null)
-    const result = await publishDeviceAction(device.id)
-    if (result.error) {
-      setPublishError(result.error)
-      setIsPublishing(false)
+    try {
+      const result = await (device.is_published ? hideDeviceAction(device.id) : publishDeviceAction(device.id))
+      if (result.error) setPublishError(result.error)
+    } catch {
+      setPublishError(STOCK_CHANGE_UNCONFIRMED_ERROR)
     }
+    setIsPublishing(false)
   }
+
+  const reservation = getReservation(device)
 
   const model = device.device_models
   const images = device.device_images || []
@@ -283,15 +296,16 @@ export function DeviceDetail({
                 : (model?.category === 'apple_watch' ? [device.size, device.connectivity, device.case_material, device.color] : model?.category === 'airpods' ? [device.case_type, device.color] : [device.storage, device.color]).filter(Boolean).join(' · ')}
             </p>
           </div>
-          <div data-status={device.status} data-published={device.is_published} className={`admin-device__status px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider ${device.status === 'available' ? (device.is_published ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-orange-500/10 text-orange-400') : 'bg-[#1F1F24] text-zinc-400'}`}>
-            {device.status === 'available' ? (device.is_published ? 'Disponible · Publicado' : 'Disponible · Oculto') : 'Vendido'}
+          <div data-status={device.status} data-published={device.is_published} className={`admin-device__status px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider ${reservation ? (reservation.expired ? 'bg-red-500/10 text-red-400' : 'bg-[#7a32d4]/15 text-[#d7baff]') : device.status === 'available' ? (device.is_published ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-orange-500/10 text-orange-400') : 'bg-[#1F1F24] text-zinc-400'}`}>
+            {reservation ? `${reservation.status} · Oculto` : device.status === 'available' ? (device.is_published ? 'Disponible · Publicado' : 'Disponible · Oculto') : 'Vendido'}
           </div>
         </div>
         <div className="admin-device__actions">
           {device.status === 'available' && (
             <div className="admin-device__action-group" role="group" aria-label="Venta y publicación">
               <Link className="admin-device__primary" href={`/admin/stock/${device.id}/vender`}>Vender dispositivo</Link>
-              {!device.is_published && <button type="button" disabled={isPublishing} onClick={handlePublish}>{isPublishing ? 'Publicando...' : 'Publicar'}</button>}
+              {!reservation && <button type="button" disabled={isPublishing} onClick={handlePublication}>{device.is_published ? (isPublishing ? 'Ocultando...' : 'Ocultar') : (isPublishing ? 'Publicando...' : 'Publicar')}</button>}
+              <button type="button" disabled={isPublishing} onClick={() => { setPublishError(null); setShowReservation(true) }}>{reservation ? 'Liberar reserva' : 'Reservar'}</button>
             </div>
           )}
           {device.status === 'sold' && (
@@ -321,6 +335,13 @@ export function DeviceDetail({
           </div>}
         </div>
         {publishError && <p role="alert" className="admin-device__error">{publishError}</p>}
+        {reservation && (
+          <section aria-label="Reserva" className="admin-device__reservation" data-reservation={reservation.expired ? 'expired' : 'active'}>
+            <p><strong>{reservation.status}</strong> · {reservation.period}</p>
+            {reservation.note && <p className="admin-device__reservation-note">{reservation.note}</p>}
+          </section>
+        )}
+        {showReservation && <ReservationDialog device={device} title={getDeviceTitle(device)} onClose={() => setShowReservation(false)} />}
             {showConfirmDelete && (
               <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-5 flex flex-col gap-4 mt-2">
                 <h4 className="text-red-400 font-bold text-sm">¿Eliminar este dispositivo?</h4>
@@ -328,7 +349,7 @@ export function DeviceDetail({
                   Esta acción eliminará permanentemente el dispositivo y sus fotos del stock.
                 </p>
                 {deleteError && (
-                  <p className="text-red-400 text-xs font-semibold">{deleteError}</p>
+                  <p role="alert" className="text-red-400 text-xs font-semibold">{deleteError}</p>
                 )}
                 <div className="flex gap-3 mt-1">
                   <button 

@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import { SaleRequestDetail } from '@/components/admin/requests/SaleRequestDetail'
 import { PurchaseFromRequestForm } from '@/components/admin/requests/PurchaseFromRequestForm'
+import { getReservation } from '@/lib/devices/reservation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 
 const ADMIN_UUID = '76320352-4c29-42ad-a105-345e0b5928dd'
@@ -83,6 +84,9 @@ export default async function SaleRequestDetailPage({ params }: PageProps) {
             color,
             listing_price,
             status,
+            reserved_at,
+            reserved_until,
+            reservation_note,
             device_models (
               id,
               name,
@@ -103,7 +107,8 @@ export default async function SaleRequestDetailPage({ params }: PageProps) {
             storage: targetDevice.storage,
             color: targetDevice.color,
             listingPrice: targetDevice.listing_price,
-            status: targetDevice.status
+            status: targetDevice.status,
+            reservation: getReservation(targetDevice)
           } : null
         }
       }

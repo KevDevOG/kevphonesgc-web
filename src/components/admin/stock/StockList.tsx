@@ -2,9 +2,11 @@
 
 import React, { useState, useMemo } from 'react'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
-import { deleteDeviceAction, publishDeviceAction } from '@/actions/devices'
+import { deleteDeviceAction, hideDeviceAction, publishDeviceAction } from '@/actions/devices'
 import { updateDeviceSaleAction, cancelDeviceSaleAction } from '@/actions/sales'
 import { getStockAge } from '@/lib/stock-age'
+import { getReservation } from '@/lib/devices/reservation'
+import { ReservationDialog } from '@/components/admin/stock/ReservationDialog'
 import Link from 'next/link'
 
 type Category = string
@@ -30,6 +32,9 @@ type Device = {
   status: string
   is_published: boolean
   created_at: string
+  reserved_at: string | null
+  reserved_until: string | null
+  reservation_note: string | null
   custom_product_type?: string | null
   custom_specs?: Record<string, any> | string | null
   device_models: {
@@ -55,12 +60,18 @@ type Device = {
   } | null
 }
 
+export type StockView = 'all' | 'available' | 'reserved' | 'expired' | 'sold'
+/** Levels of getStockAge, or every level that is not normal */
+export type StockAgeFilter = 'all' | 'any' | 'slow' | 'stale'
+
 type StockListProps = {
   availableDevices: Device[]
   soldDevices: Device[]
   availableCount: number
   stockCapital: number
   soldCount: number
+  initialView?: StockView
+  initialAge?: StockAgeFilter
 }
 
 const conditionMap: Record<string, string> = {
@@ -165,8 +176,9 @@ function getOtherDeviceSummary(device: Device): string {
   return items.filter(Boolean).join(' · ')
 }
 
-export function StockList({ availableDevices, soldDevices, availableCount, stockCapital, soldCount }: StockListProps) {
-  const [view, setView] = useState<'all' | 'available' | 'sold'>('available')
+export function StockList({ availableDevices, soldDevices, availableCount, stockCapital, soldCount, initialView = 'available', initialAge = 'all' }: StockListProps) {
+  const [view, setView] = useState<StockView>(initialView)
+  const [age, setAge] = useState<StockAgeFilter>(initialAge)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const [publication, setPublication] = useState('all')
@@ -174,6 +186,7 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
   const [editingSale, setEditingSale] = useState<Device | null>(null)
   const [deletingDevice, setDeletingDevice] = useState<Device | null>(null)
   const [cancellingSale, setCancellingSale] = useState<Device | null>(null)
+  const [reservingDevice, setReservingDevice] = useState<Device | null>(null)
   
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -181,9 +194,18 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
   const allDevices = useMemo(() => [...availableDevices, ...soldDevices], [availableDevices, soldDevices])
   const categoryLabels: Record<string, string> = { iphone: 'iPhone', ipad: 'iPad', macbook: 'MacBook', apple_watch: 'Apple Watch', airpods: 'AirPods', ps5: 'PS5', nintendo_switch: 'Nintendo Switch', other: 'Otros' }
   const categories = Array.from(new Set(allDevices.map(device => device.device_models?.category).filter(Boolean))) as string[]
-  const publishedCount = allDevices.filter(device => device.is_published).length
-  const hasFilters = !!search || view !== 'available' || category !== 'all' || publication !== 'all' || sort !== 'recent'
-  const resetFilters = () => { setSearch(''); setView('available'); setCategory('all'); setPublication('all'); setSort('recent') }
+  // Only devices in stock: a sold one keeps its last publication state. Each one counts once:
+  // published + hidden without reservation + reserved = in stock
+  const publishedCount = availableDevices.filter(device => device.is_published).length
+  const reservations = availableDevices.map(device => getReservation(device)).filter(reservation => reservation !== null)
+  const needsAttention = (device: Device) => (getStockAge(device.purchased_at)?.level ?? 'normal') !== 'normal'
+  const shortcuts: { label: string; count: number; view: StockView; age: StockAgeFilter }[] = [
+    { label: 'Reservados', count: reservations.length, view: 'reserved', age: 'all' },
+    { label: 'Reservas vencidas', count: reservations.filter(reservation => reservation.expired).length, view: 'expired', age: 'all' },
+    { label: 'Requieren atención', count: availableDevices.filter(needsAttention).length, view: 'available', age: 'any' }
+  ]
+  const hasFilters = !!search || view !== 'available' || age !== 'all' || category !== 'all' || publication !== 'all' || sort !== 'recent'
+  const resetFilters = () => { setSearch(''); setView('available'); setAge('all'); setCategory('all'); setPublication('all'); setSort('recent') }
   const effectivePrice = (device: Device) => {
     const listing = Number(device.listing_price)
     const discount = Number(device.discount_price)
@@ -206,10 +228,16 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
   const filteredList = useMemo(() => {
     const query = search.trim().toLowerCase()
     const result = allDevices.filter(device => {
-      if (view !== 'all' && device.status !== view) return false
+      if (view === 'reserved' || view === 'expired') {
+        const reservation = getReservation(device)
+        if (!reservation || (view === 'expired' && !reservation.expired)) return false
+      } else if (view !== 'all' && device.status !== view) return false
+      if (age !== 'all') {
+        if (device.status !== 'available') return false
+        if (age === 'any' ? !needsAttention(device) : getStockAge(device.purchased_at)?.level !== age) return false
+      }
       if (category !== 'all' && device.device_models?.category !== category) return false
-      if (publication === 'published' && !device.is_published) return false
-      if (publication === 'hidden' && device.is_published) return false
+      if (publication !== 'all' && (device.status !== 'available' || !!device.reserved_at || device.is_published !== (publication === 'published'))) return false
       const values = [getDeviceTitle(device), device.device_models?.brand, device.imei_serial, device.storage, device.color, device.size, device.connectivity, device.case_type, device.case_material, device.custom_product_type, getOtherProductTypeLabel(device.custom_product_type), summary(device)]
       return !query || values.some(value => String(value || '').toLowerCase().includes(query))
     })
@@ -233,7 +261,7 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
       if (valueB === null || !Number.isFinite(valueB)) return -1
       return sort.endsWith('desc') || sort === 'margin' ? valueB - valueA : valueA - valueB
     })
-  }, [allDevices, view, search, category, publication, sort])
+  }, [allDevices, view, age, search, category, publication, sort])
 
   const maskImei = (imei: string) => {
     if (!imei) return ''
@@ -293,16 +321,16 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
     }
   }
 
-  const handlePublish = async (device: Device) => {
+  const handlePublication = async (device: Device) => {
     setIsPending(true)
     setError(null)
     try {
-      const res = await publishDeviceAction(device.id)
+      const res = await (device.is_published ? hideDeviceAction(device.id) : publishDeviceAction(device.id))
       if (res.error) {
         setError(res.error)
       }
     } catch (err) {
-      setError('Error al publicar el dispositivo.')
+      setError(device.is_published ? 'Error al ocultar el dispositivo.' : 'Error al publicar el dispositivo.')
     } finally {
       setIsPending(false)
     }
@@ -334,7 +362,9 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
     <Link href={`/admin/stock/${device.id}`} title="Ver ficha" aria-label={`Ver ficha de ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">visibility</span></Link>
     {device.status === 'available' && <>
       <Link href={`/admin/stock/${device.id}/editar`} title="Editar" aria-label={`Editar ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">edit</span></Link>
-      {!device.is_published && <button type="button" disabled={isPending} onClick={() => handlePublish(device)} title="Publicar" aria-label={`Publicar ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">publish</span></button>}
+      {device.reserved_at
+        ? <button type="button" disabled={isPending} onClick={() => { setError(null); setReservingDevice(device) }} title="Liberar reserva" aria-label={`Liberar reserva de ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">lock_open</span></button>
+        : <button type="button" disabled={isPending} onClick={() => handlePublication(device)} title={device.is_published ? 'Ocultar' : 'Publicar'} aria-label={`${device.is_published ? 'Ocultar' : 'Publicar'} ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">{device.is_published ? 'visibility_off' : 'publish'}</span></button>}
       <Link href={`/admin/stock/${device.id}/vender`} title="Vender" aria-label={`Vender ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">sell</span></Link>
     </>}
     <details className="admin-stock__more" onKeyDown={event => {
@@ -343,6 +373,7 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
       <summary aria-label={`Más acciones para ${getDeviceTitle(device)}`}><span aria-hidden="true" className="material-symbols-outlined">more_vert</span></summary>
       <div className="admin-stock__menu">
         {device.status === 'available' ? <>
+          {!device.reserved_at && <button type="button" disabled={isPending} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setError(null); setReservingDevice(device) }}>Reservar</button>}
           <Link href={`/admin/stock/nuevo?duplicate=${device.id}`}>Duplicar dispositivo</Link>
           <button type="button" disabled={isPending} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); setDeletingDevice(device) }}>Eliminar dispositivo</button>
         </> : <>
@@ -359,11 +390,18 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
   const status = (device: Device) => {
     const isAvailable = device.status === 'available'
     const age = isAvailable ? getStockAge(device.purchased_at) : null
+    const reservation = isAvailable ? getReservation(device) : null
 
     return (
       <div className="admin-stock__status">
-        <span>{isAvailable ? 'Disponible' : 'Vendido'}</span>
-        <span data-published={device.is_published}>{device.is_published ? 'Publicado' : 'Oculto'}</span>
+        {reservation ? <>
+          <span data-reservation={reservation.expired ? 'expired' : 'active'}>{reservation.status}</span>
+          <span className="admin-stock__period">{reservation.period}</span>
+        </> : <>
+          <span>{isAvailable ? 'Disponible' : 'Vendido'}</span>
+          {/* Sold devices are not in the catalogue, whatever they were before the sale */}
+          {isAvailable && <span data-published={device.is_published}>{device.is_published ? 'Publicado' : 'Oculto'}</span>}
+        </>}
         {age && (
           <span data-age-level={age.level}>
             {age.level === 'normal' ? age.label : age.combinedLabel}
@@ -372,6 +410,7 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
       </div>
     )
   }
+  const reservationNote = (device: Device) => device.reservation_note && <p className="admin-stock__note">Reserva: {device.reservation_note}</p>
   const details = (device: Device) => <>{conditionMap[device.condition] || device.condition}{['iphone', 'ipad', 'apple_watch', 'macbook'].includes(device.device_models?.category) && device.battery_health !== null && <span className="admin-stock__muted">Batería {device.battery_health}%</span>}</>
   const price = (device: Device) => <><strong>{Number.isFinite(salePrice(device)) ? formatPrice(salePrice(device)) : '—'}</strong>{device.status === 'available' && effectivePrice(device) < Number(device.listing_price) && <del>{formatPrice(device.listing_price)}</del>}</>
   const marginValue = (device: Device) => { const value = margin(device); return <span data-tone={value === null || value === 0 ? 'neutral' : value > 0 ? 'positive' : 'negative'}>{value === null ? '—' : `${value > 0 ? '+' : ''}${formatPrice(value)}`}</span> }
@@ -382,16 +421,27 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
         <Link href="/admin/stock/rapido">Entrada rápida</Link><Link href="/admin/stock/nuevo">Nuevo dispositivo</Link>
       </div>} />
       <section aria-label="Resumen del inventario" className="admin-stock__summary">
-        <span>Disponibles <strong>{availableCount}</strong></span><span>Vendidos <strong>{soldCount}</strong></span>
-        <span>Publicados <strong>{publishedCount}</strong></span><span>Ocultos <strong>{allDevices.length - publishedCount}</strong></span>
+        <span>En stock <strong>{availableCount}</strong></span>
+        <span>Publicados <strong>{publishedCount}</strong></span><span>Ocultos sin reserva <strong>{availableDevices.length - publishedCount - reservations.length}</strong></span><span>Reservados <strong>{reservations.length}</strong></span>
+        <span>Vendidos <strong>{soldCount}</strong></span>
         <span>Capital en stock <strong>{formatPrice(stockCapital)}</strong></span>
       </section>
+      {shortcuts.some(shortcut => shortcut.count > 0) && <div className="admin-stock__shortcuts" role="group" aria-label="Accesos rápidos">
+        {shortcuts.filter(shortcut => shortcut.count > 0).map(shortcut => {
+          const active = view === shortcut.view && age === shortcut.age
+          return <button key={shortcut.label} type="button" aria-pressed={active} onClick={() => {
+            resetFilters()
+            if (!active) { setView(shortcut.view); setAge(shortcut.age) }
+          }}>{shortcut.label} <strong>{shortcut.count}</strong></button>
+        })}
+      </div>}
       <section className="admin-stock__toolbar" aria-label="Buscar y filtrar inventario">
         <label className="admin-stock__search">Buscar<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Modelo, variante, IMEI..." /></label>
         <div className="admin-stock__filters">
           <label>Categoría<select value={category} onChange={event => setCategory(event.target.value)}><option value="all">Todas</option>{categories.map(value => <option key={value} value={value}>{categoryLabels[value] || value}</option>)}</select></label>
-          <label>Estado<select value={view} onChange={event => setView(event.target.value as typeof view)}><option value="all">Todos</option><option value="available">Disponibles</option><option value="sold">Vendidos</option></select></label>
-          <label>Publicación<select value={publication} onChange={event => setPublication(event.target.value)}><option value="all">Todos</option><option value="published">Publicados</option><option value="hidden">Ocultos</option></select></label>
+          <label>Estado<select value={view} onChange={event => setView(event.target.value as StockView)}><option value="all">Todos</option><option value="available">En stock</option><option value="reserved">Reservados</option><option value="expired">Reservas vencidas</option><option value="sold">Vendidos</option></select></label>
+          <label>Publicación<select value={publication} onChange={event => setPublication(event.target.value)}><option value="all">Todos</option><option value="published">Publicados</option><option value="hidden">Ocultos sin reserva</option></select></label>
+          <label>Antigüedad<select value={age} onChange={event => setAge(event.target.value as StockAgeFilter)}><option value="all">Toda</option><option value="any">Requiere atención (7 días o más)</option><option value="slow">Stock lento (14 a 29 días)</option><option value="stale">Stock estancado (30 días o más)</option></select></label>
           <label>Ordenar<select value={sort} onChange={event => setSort(event.target.value)}><option value="recent">Más recientes</option><option value="age_desc">Más tiempo en stock</option><option value="age_asc">Menos tiempo en stock</option><option value="sale_asc">Precio venta: menor a mayor</option><option value="sale_desc">Precio venta: mayor a menor</option><option value="buy_asc">Precio compra: menor a mayor</option><option value="buy_desc">Precio compra: mayor a menor</option>{allDevices.some(device => margin(device) !== null) && <option value="margin">Mayor margen</option>}</select></label>
         </div>
         <div className="admin-stock__results"><span role="status">{filteredList.length} resultados</span>{hasFilters && <button type="button" onClick={resetFilters}>Limpiar filtros</button>}</div>
@@ -405,18 +455,19 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
           <caption className="sr-only">Inventario de dispositivos y acciones</caption>
           <thead><tr>{['Producto', 'Estado', 'Detalles', 'Compra', 'Venta', 'Margen', 'Acciones'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{filteredList.map(device => <tr key={device.id}>
-            <td><div className="admin-stock__product"><div className="admin-stock__image">{image(device)}</div><div><Link href={`/admin/stock/${device.id}`}>{getDeviceTitle(device)}</Link><p>{summary(device)}</p><small>IMEI {maskImei(device.imei_serial)}</small></div></div></td>
+            <td><div className="admin-stock__product"><div className="admin-stock__image">{image(device)}</div><div><Link href={`/admin/stock/${device.id}`}>{getDeviceTitle(device)}</Link><p>{summary(device)}</p><small>IMEI {maskImei(device.imei_serial)}</small>{reservationNote(device)}</div></div></td>
             <td>{status(device)}</td><td>{details(device)}</td><td>{formatPrice(device.purchase_price)}</td><td>{price(device)}</td><td>{marginValue(device)}</td><td>{actions(device)}</td>
           </tr>)}</tbody>
         </table></div>
         <div className="admin-stock__mobile">{filteredList.map(device => <article key={device.id}>
-          <div className="admin-stock__mobile-top"><div className="admin-stock__image">{image(device)}</div><div><h3><Link href={`/admin/stock/${device.id}`}>{getDeviceTitle(device)}</Link></h3><p>{summary(device)}</p>{status(device)}</div></div>
+          <div className="admin-stock__mobile-top"><div className="admin-stock__image">{image(device)}</div><div><h3><Link href={`/admin/stock/${device.id}`}>{getDeviceTitle(device)}</Link></h3><p>{summary(device)}</p>{status(device)}{reservationNote(device)}</div></div>
           <div className="admin-stock__mobile-info"><p>{details(device)}</p><div>{price(device)}</div></div>
           <div className="admin-stock__mobile-bottom"><span>Compra {formatPrice(device.purchase_price)} · Margen {marginValue(device)}</span>{actions(device)}</div>
         </article>)}</div>
       </>}
 
       {/* MODALS */}
+      {reservingDevice && <ReservationDialog device={reservingDevice} title={getDeviceTitle(reservingDevice)} onClose={() => setReservingDevice(null)} />}
       {deletingDevice && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#0B0B0E] border border-[#1F1F24] rounded-2xl p-6 w-full max-w-md flex flex-col gap-5 shadow-2xl">
@@ -457,7 +508,7 @@ export function StockList({ availableDevices, soldDevices, availableCount, stock
           <div className="bg-[#0B0B0E] border border-[#1F1F24] rounded-2xl p-6 w-full max-w-md flex flex-col gap-5 shadow-2xl">
             <div>
               <h3 className="text-lg font-bold text-white mb-2">Anular venta</h3>
-              <p className="text-sm text-zinc-400 mb-2">El dispositivo volverá a estar disponible en stock y la venta se eliminará del historial.</p>
+              <p className="text-sm text-zinc-400 mb-2">El dispositivo volverá a estar disponible en stock y la venta se eliminará del historial.{!cancellingSale.is_published && ' Quedará oculto y sin reserva.'}</p>
               <p className="text-sm font-semibold text-zinc-300">El cliente no se eliminará.</p>
             </div>
             

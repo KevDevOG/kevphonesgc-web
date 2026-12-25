@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMacbookConfigError } from '@/lib/devices/macbook-compatibility'
 import { MODEL_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
-import { DEVICE_FORM_OUTDATED_ERROR, DEVICE_IMAGES_INVALID_ERROR, getDeviceEditError, getDevicePublishError, parseImagePaths } from '@/lib/devices/device-edit'
+import { DEVICE_FORM_OUTDATED_ERROR, DEVICE_IMAGES_INVALID_ERROR, getDeviceEditError, getDevicePublishError, getDeviceStockError, parseImagePaths } from '@/lib/devices/device-edit'
 
 export async function createDeviceAction(prevState: any, formData: FormData) {
   const supabase = await createClient()
@@ -414,6 +414,8 @@ export async function createDeviceAction(prevState: any, formData: FormData) {
   return { success: true, deviceId }
 }
 
+const DELETE_CHECK_ERROR = 'No se ha podido comprobar el dispositivo. No se ha eliminado nada. Inténtalo de nuevo.'
+
 export async function deleteDeviceAction(deviceId: string) {
   const supabase = await createClient()
 
@@ -424,11 +426,13 @@ export async function deleteDeviceAction(deviceId: string) {
 
   if (!deviceId) return { error: 'Error interno: UUID de dispositivo faltante.' }
 
-  const { data: existingDevice } = await supabase
+  const { data: existingDevice, error: deviceError } = await supabase
     .from('devices')
     .select('status')
     .eq('id', deviceId)
-    .single()
+    .maybeSingle()
+
+  if (deviceError) return { error: DELETE_CHECK_ERROR }
 
   if (!existingDevice) {
     return { error: 'El dispositivo no existe.' }
@@ -438,23 +442,30 @@ export async function deleteDeviceAction(deviceId: string) {
     return { error: 'No se puede eliminar un dispositivo vendido.' }
   }
 
-  const { data: images } = await supabase
+  const { data: images, error: imagesError } = await supabase
     .from('device_images')
     .select('storage_path')
     .eq('device_id', deviceId)
 
-  const imagePaths = images?.map(img => img.storage_path) || []
+  if (imagesError) return { error: DELETE_CHECK_ERROR }
 
-  const { error: deleteError } = await supabase
+  const imagePaths = images.map(img => img.storage_path)
+
+  // Returns the deleted row: without it the device is still there, or somebody else deleted it
+  const { data: deleted, error: deleteError } = await supabase
     .from('devices')
     .delete()
     .eq('id', deviceId)
     .eq('status', 'available')
+    .select('id')
 
-  if (deleteError) {
-    return { error: 'Error al eliminar el dispositivo. Inténtalo de nuevo.' }
+  if (deleteError) return { error: getDeviceStockError(deleteError) }
+
+  if (deleted?.length !== 1 || deleted[0].id !== deviceId) {
+    return { error: 'No se ha eliminado: el dispositivo se acaba de vender o ya no existe. Recarga la página.' }
   }
 
+  // Only now: the files of a device that was not deleted are never touched
   if (imagePaths.length > 0) {
     const { error: storageError } = await supabase.storage.from('device-images').remove(imagePaths)
     if (storageError) {
@@ -832,7 +843,13 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
   return { success: true }
 }
 
-export async function publishDeviceAction(deviceId: string) {
+/** Runs one of the SQL functions that change the publication or the reservation with the device locked. */
+async function changeDeviceStock(
+  deviceId: string,
+  rpc: 'publish_device' | 'hide_device' | 'reserve_device' | 'release_device',
+  params: Record<string, unknown>,
+  getError: (error: { code?: string; message?: string }) => string
+): Promise<{ success?: true; error?: string }> {
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
@@ -842,12 +859,12 @@ export async function publishDeviceAction(deviceId: string) {
 
   if (!deviceId) return { error: 'Error interno: UUID de dispositivo faltante.' }
 
-  // Checked and published together, with the device locked: an edit cannot remove its photos meanwhile
-  const { error: publishError } = await supabase.rpc('publish_device', { p_id: deviceId })
+  const { error } = await supabase.rpc(rpc, { p_id: deviceId, ...params })
 
-  if (publishError) {
-    console.error('[devices] Publish failed:', publishError)
-    return { error: getDevicePublishError(publishError) }
+  if (error) {
+    // Without the details: they can include the private note
+    console.error(`[devices] ${rpc} failed:`, { code: error.code, message: error.message })
+    return { error: getError(error) }
   }
 
   revalidatePath('/admin')
@@ -856,4 +873,22 @@ export async function publishDeviceAction(deviceId: string) {
   revalidatePath('/')
 
   return { success: true }
+}
+
+export async function publishDeviceAction(deviceId: string) {
+  return changeDeviceStock(deviceId, 'publish_device', {}, getDevicePublishError)
+}
+
+export async function hideDeviceAction(deviceId: string) {
+  return changeDeviceStock(deviceId, 'hide_device', {}, getDeviceStockError)
+}
+
+export async function reserveDeviceAction(deviceId: string, until: string, note: string) {
+  if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return { error: 'La fecha de vencimiento no es válida.' }
+  return changeDeviceStock(deviceId, 'reserve_device', { p_until: until || null, p_note: note }, getDeviceStockError)
+}
+
+/** `reservedAt` identifies the reservation shown on the page: another one is never released by mistake. */
+export async function releaseDeviceAction(deviceId: string, reservedAt: string, publish: boolean) {
+  return changeDeviceStock(deviceId, 'release_device', { p_reserved_at: reservedAt, p_publish: publish }, getDeviceStockError)
 }

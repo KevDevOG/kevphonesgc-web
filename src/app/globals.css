@@ -2714,10 +2714,15 @@ body {
 .admin-shell .admin-stock__header-actions a:last-child { background: var(--admin-accent); border-color: var(--admin-accent); color: #ffffff; }
 .admin-shell .admin-stock__summary { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-block: 12px; border-block: 1px solid #1f1f24; font-size: 14px; color: #a1a1aa; }
 .admin-shell .admin-stock__summary strong { margin-left: 6px; color: #ffffff; font-weight: 600; }
+.admin-shell .admin-stock__shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-shell .admin-stock__shortcuts button { padding: 8px 14px; border: 1px solid #34303c; border-radius: 8px; background: #101014; color: #d4d4d8; font-size: 14px; }
+.admin-shell .admin-stock__shortcuts button[aria-pressed='true'] { border-color: var(--admin-accent-text); color: var(--admin-accent-text); }
+.admin-shell .admin-stock__shortcuts strong { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .admin-shell .admin-stock__toolbar { display: grid; gap: 10px; min-width: 0; }
 .admin-shell .admin-stock__toolbar label { display: flex; min-width: 0; flex-direction: column; gap: 4px; color: #a1a1aa; font-size: 14px; line-height: 1.4; }
 .admin-shell .admin-stock__toolbar :is(input,select) { width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid #34303c; border-radius: 8px; background: #101014; color: #f5f3f8; font-size: 16px; color-scheme: dark; }
 .admin-shell .admin-stock__filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.admin-shell .admin-stock__filters label:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .admin-shell .admin-stock__results { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: #a1a1aa; font-size: 14px; }
 .admin-shell .admin-stock__results button { color: var(--admin-accent-text); text-decoration: underline; text-underline-offset: 3px; }
 .admin-shell .admin-stock__desktop { display: none; }
@@ -2732,6 +2737,10 @@ body {
 .admin-shell .admin-stock__status { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 14px; line-height: 1.5; }
 .admin-shell .admin-stock__status [data-published='true'] { color: var(--color-emerald-400); }
 .admin-shell .admin-stock__status [data-published='false'] { color: var(--color-amber-400); }
+.admin-shell .admin-stock__status [data-reservation='active'] { color: var(--admin-accent-text); font-weight: 550; }
+.admin-shell .admin-stock__status [data-reservation='expired'] { color: var(--color-red-400); font-weight: 550; }
+.admin-shell .admin-stock__period { color: #a1a1aa; font-size: 13px; }
+.admin-shell .admin-stock__note { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: 4px; color: #a1a1aa; font-size: 13px; overflow-wrap: anywhere; }
 .admin-shell .admin-stock__status [data-age-level='normal'] { color: #a1a1aa; font-size: 13px; }
 .admin-shell .admin-stock__status [data-age-level='attention'] { color: var(--color-amber-400); font-size: 13px; font-weight: 550; }
 .admin-shell .admin-stock__status [data-age-level='slow'] { color: #fb923c; font-size: 13px; font-weight: 550; }
@@ -2761,18 +2770,20 @@ body {
 .admin-shell .admin-stock__error { padding: 12px; border-left: 2px solid var(--color-red-400); color: var(--color-red-400); font-size: 16px; }
 @media (hover:hover) { .admin-shell .admin-stock__actions > :is(a,button):hover, .admin-shell .admin-stock__more summary:hover, .admin-shell .admin-stock__menu :is(a,button):hover { background: #1f1f24; } }
 @media (min-width:1024px) {
-  .admin-shell .admin-stock__filters { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .admin-shell .admin-stock__filters { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .admin-shell .admin-stock__filters label:last-child:nth-child(odd) { grid-column: auto; }
   .admin-shell .admin-stock__search { max-width: 480px; }
   .admin-shell .admin-stock__mobile { display: none; }
   .admin-shell .admin-stock__desktop { display: block; min-width: 0; }
   .admin-shell .admin-stock table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: 14px; }
   .admin-shell .admin-stock th { padding: 10px 6px; color: #a1a1aa; font-weight: 500; border-bottom: 1px solid #34303c; }
   .admin-shell .admin-stock td { padding: 10px 6px; border-bottom: 1px solid #1f1f24; vertical-align: top; line-height: 1.4; overflow-wrap: anywhere; }
-  .admin-shell .admin-stock th:first-child { width: 26%; }
+  .admin-shell .admin-stock th:first-child { width: 23%; }
   .admin-shell .admin-stock th:nth-child(2) { width: 12%; }
   .admin-shell .admin-stock th:nth-child(3) { width: 10%; }
   .admin-shell .admin-stock th:nth-child(4),.admin-shell .admin-stock th:nth-child(5),.admin-shell .admin-stock th:nth-child(6) { width: 10%; }
-  .admin-shell .admin-stock th:last-child { width: 22%; }
+  .admin-shell .admin-stock th:last-child { width: 25%; }
+  .admin-shell .admin-stock__actions { gap: 0; }
   .admin-shell .admin-stock__product { display: flex; min-width: 0; gap: 8px; }
   .admin-shell .admin-stock__product > div:last-child { min-width: 0; }
   .admin-shell .admin-stock__product a { color: #ffffff; font-weight: 600; }
@@ -2798,6 +2809,10 @@ body {
 .admin-shell .admin-device__action-group--secondary { flex: 1; }
 .admin-shell .admin-device__action-group--secondary > :is(a,button) { border-color: transparent; background: transparent; }
 .admin-shell .admin-device__action-group--destructive { margin-left: auto; padding-left: 8px; border-left: 1px solid #34303c; }
+.admin-shell .admin-device__reservation { padding: 12px 14px; border: 1px solid #34303c; border-radius: 8px; background: #101014; color: #d4d4d8; font-size: 14px; line-height: 1.5; }
+.admin-shell .admin-device__reservation[data-reservation='active'] strong { color: var(--admin-accent-text); }
+.admin-shell .admin-device__reservation[data-reservation='expired'] strong { color: var(--color-red-400); }
+.admin-shell .admin-device__reservation-note { margin-top: 4px; color: #a1a1aa; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-shell .admin-device__error { color: var(--color-red-400); font-size: 14px; }
 .admin-shell .admin-device__header > div:has(> h4) { max-width: 560px; padding: 16px; }
 .admin-shell .admin-device__header > div:has(> h4) :is(p,button) { font-size: 14px; }

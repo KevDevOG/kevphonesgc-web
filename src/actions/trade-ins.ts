@@ -374,6 +374,9 @@ export async function cancelTradeInAction(tradeInId: string) {
       if (msg.includes('trade_in_received_device_already_sold')) {
         return { success: false, error: 'No se puede anular esta parte de pago porque el dispositivo recibido ya fue vendido.' }
       }
+      if (msg.includes('device_reserved')) {
+        return { success: false, error: 'El dispositivo recibido está reservado. Libera su reserva antes de anular la parte de pago.' }
+      }
       if (msg.includes('trade_in_request_state_invalid')) {
         return { success: false, error: 'La solicitud vinculada no está en un estado válido para anular esta parte de pago.' }
       }

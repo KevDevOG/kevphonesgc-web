@@ -1,13 +1,19 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import { StockList } from '@/components/admin/stock/StockList'
+import { StockList, type StockAgeFilter, type StockView } from '@/components/admin/stock/StockList'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 
 export const metadata = {
   title: 'Stock Admin - KevPhonesGC'
 }
 
-export default async function StockPage() {
+const VIEWS: StockView[] = ['all', 'available', 'reserved', 'expired', 'sold']
+const AGES: StockAgeFilter[] = ['all', 'any', 'slow', 'stale']
+
+export default async function StockPage({ searchParams }: { searchParams: Promise<{ estado?: string | string[]; antiguedad?: string | string[] }> }) {
+  const { estado, antiguedad } = await searchParams
+  const initialView = VIEWS.find(value => value === estado) ?? 'available'
+  const initialAge = AGES.find(value => value === antiguedad) ?? 'all'
   const supabase = await createClient()
 
   const { data: user } = await supabase.auth.getUser()
@@ -40,6 +46,9 @@ export default async function StockPage() {
       status,
       is_published,
       created_at,
+      reserved_at,
+      reserved_until,
+      reservation_note,
       device_models (
         category,
         brand,
@@ -115,11 +124,14 @@ export default async function StockPage() {
   return (
     <AdminPageShell>
       <StockList 
+        key={`${initialView}-${initialAge}`}
         availableDevices={availableDevices as any} 
         soldDevices={soldDevices as any}
         availableCount={availableCount}
         stockCapital={stockCapital}
         soldCount={soldCount}
+        initialView={initialView}
+        initialAge={initialAge}
       />
     </AdminPageShell>
   )

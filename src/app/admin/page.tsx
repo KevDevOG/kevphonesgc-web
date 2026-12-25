@@ -5,6 +5,7 @@ import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { AdminDashboard, type DashboardAlert } from '@/components/admin/dashboard/AdminDashboard'
 import { getStockAge } from '@/lib/stock-age'
+import { getReservation } from '@/lib/devices/reservation'
 import { getOverdueCutoff } from '@/lib/sale-requests/age'
 
 export const metadata = {
@@ -55,7 +56,7 @@ export default async function AdminPage() {
     { count: overdueSaleRequestsCount }
   ] = await Promise.all([
     supabase.from('sales').select('id, device_id, final_sale_price, sold_at, created_at'),
-    supabase.from('devices').select('id, purchase_price, purchased_at, status, created_at, device_models(name)'),
+    supabase.from('devices').select('id, purchase_price, purchased_at, status, reserved_at, reserved_until, created_at, device_models(name)'),
     supabase.from('expenses').select('id, category_id, amount, expense_date, created_at, expense_categories(name)'),
     supabase.from('capital_movements').select('id, movement_type, amount, movement_date, created_at'),
     supabase.from('historical_sales').select('id, product_name, purchase_date, purchase_price, sale_date, sale_price, gross_profit, created_at'),
@@ -293,7 +294,7 @@ export default async function AdminPage() {
       title: 'Stock estancado',
       count: staleStockCount,
       description: `${staleStockCount} ${staleStockCount === 1 ? 'dispositivo lleva más de 30 días en stock' : 'dispositivos llevan más de 30 días en stock'}`,
-      href: '/admin/stock',
+      href: '/admin/stock?antiguedad=stale',
       actionLabel: 'Ver stock',
       priority: 'high',
       icon: 'hourglass_disabled',
@@ -325,10 +326,26 @@ export default async function AdminPage() {
       title: 'Stock lento',
       count: slowStockCount,
       description: `${slowStockCount} ${slowStockCount === 1 ? 'dispositivo lleva más de 14 días en stock' : 'dispositivos llevan más de 14 días en stock'}`,
-      href: '/admin/stock',
+      href: '/admin/stock?antiguedad=slow',
       actionLabel: 'Ver stock',
       priority: 'medium',
       icon: 'schedule',
+    })
+  }
+
+  const reservations = availableDevices.map(d => getReservation(d)).filter(reservation => reservation !== null)
+  if (reservations.length > 0) {
+    const expiredCount = reservations.filter(reservation => reservation.expired).length
+    alerts.push({
+      id: 'reservations',
+      title: 'Reservas',
+      count: reservations.length,
+      highlight: expiredCount > 0 ? `${expiredCount} ${expiredCount === 1 ? 'reserva vencida' : 'reservas vencidas'} sin liberar` : undefined,
+      description: `${reservations.length} ${reservations.length === 1 ? 'dispositivo reservado' : 'dispositivos reservados'}`,
+      href: '/admin/stock?estado=reserved',
+      actionLabel: 'Ver reservas',
+      priority: expiredCount > 0 ? 'high' : 'medium',
+      icon: 'bookmark',
     })
   }
 
@@ -359,6 +376,7 @@ export default async function AdminPage() {
         monthlyExpenses={monthlyExpenses}
         monthlyFinalProfit={monthlyFinalProfit}
         availableStockCount={availableStockCount}
+        reservedCount={reservations.length}
         profitEvolution={profitEvolution}
         recentActivities={recentActivities}
         alerts={alerts}

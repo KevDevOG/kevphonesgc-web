@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
 import { SellDeviceForm } from '@/components/admin/stock/SellDeviceForm'
+import { getReservation } from '@/lib/devices/reservation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 
 export const metadata = {
@@ -30,6 +31,9 @@ export default async function SellDevicePage({ params }: PageProps) {
       purchase_price,
       listing_price,
       status,
+      reserved_at,
+      reserved_until,
+      reservation_note,
       device_models (
         category,
         name
@@ -51,6 +55,8 @@ export default async function SellDevicePage({ params }: PageProps) {
     redirect(`/admin/stock/${device.id}`)
   }
 
+  const reservation = getReservation(device)
+
   return (
     <AdminPageShell>
       <div className="flex flex-col gap-6 lg:gap-8 w-full max-w-5xl mx-auto">
@@ -66,6 +72,13 @@ export default async function SellDevicePage({ params }: PageProps) {
             Registra la venta del dispositivo.
           </p>
         </header>
+        {reservation && (
+          <div role="note" className="px-4 py-3 bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-xl text-sm">
+            <p className="font-bold">{reservation.status} · {reservation.period}</p>
+            {reservation.note && <p className="mt-1 whitespace-pre-wrap break-words">{reservation.note}</p>}
+            <p className="mt-1 text-amber-200/80">Al registrar la venta se cerrará la reserva.</p>
+          </div>
+        )}
         <SellDeviceForm device={device} clients={clients || []} />
       </div>
     </AdminPageShell>

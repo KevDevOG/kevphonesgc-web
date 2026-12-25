@@ -66,6 +66,7 @@ type TradeInContext = {
     color: string | null
     listingPrice: number
     status: string
+    reservation: { period: string; note: string | null } | null
   } | null
 } | null
 
@@ -269,7 +270,16 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
             <div className="admin-request-detail__conversion">
               {tradeInContext ? (
                 tradeInContext.targetDevice?.status === 'available' ? (
-                  <TradeInFromRequestForm request={request} tradeInContext={tradeInContext} />
+                  <>
+                    {tradeInContext.targetDevice.reservation && (
+                      <div role="note" className="px-4 py-3 mb-3 bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-xl text-sm">
+                        <p className="font-bold">El dispositivo elegido está reservado · {tradeInContext.targetDevice.reservation.period}</p>
+                        {tradeInContext.targetDevice.reservation.note && <p className="mt-1 whitespace-pre-wrap break-words">{tradeInContext.targetDevice.reservation.note}</p>}
+                        <p className="mt-1 text-amber-200/80">Comprueba para quién es. Al completar la parte de pago se cerrará la reserva.</p>
+                      </div>
+                    )}
+                    <TradeInFromRequestForm request={request} tradeInContext={tradeInContext} />
+                  </>
                 ) : (
                   <div className="flex items-center gap-2.5 px-4 py-3 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl text-sm font-bold">
                     <span aria-hidden="true" className="material-symbols-outlined text-[18px]">warning</span>
