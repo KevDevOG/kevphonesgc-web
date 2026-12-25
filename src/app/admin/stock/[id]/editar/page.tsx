@@ -2,6 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
 import { EditDeviceForm } from '@/components/admin/stock/EditDeviceForm'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
+import { completeOrNull, loadActiveModels, loadActiveVariants, loadCatalogImages, loadCompatibilities } from '@/lib/catalog/load-catalog'
+import { CatalogUnavailable } from '@/components/admin/layout/CatalogUnavailable'
+import { CatalogImagesNotice } from '@/components/admin/layout/CatalogImagesNotice'
 
 export const metadata = {
   title: 'Editar Dispositivo - Admin'
@@ -39,35 +42,24 @@ export default async function EditDevicePage({ params }: PageProps) {
     redirect(`/admin/stock/${device.id}`)
   }
 
-  const { data: models } = await supabase
-    .from('device_models')
-    .select('*')
-    .eq('active', true)
+  // The images are only a sample inside the form: without them it still works, with a notice.
+  const [catalog, catalogImages] = await Promise.all([
+    completeOrNull(Promise.all([
+      loadActiveModels(supabase),
+      loadActiveVariants(supabase),
+      loadCompatibilities(supabase)
+    ])),
+    completeOrNull(loadCatalogImages(supabase))
+  ])
+  if (!catalog) return <CatalogUnavailable title="Editar dispositivo" retryHref={`/admin/stock/${device.id}/editar`} />
+  const [models, variants, compatibilities] = catalog
 
-  const sortedModels = (models || []).sort((a, b) => {
+  const sortedModels = models.sort((a, b) => {
     const categoryOrder = { 'iphone': 1, 'apple_watch': 2, 'airpods': 3, 'ipad': 4, 'macbook': 5, 'ps5': 6, 'nintendo_switch': 7 }
     const catDiff = (categoryOrder[a.category as keyof typeof categoryOrder] || 99) - (categoryOrder[b.category as keyof typeof categoryOrder] || 99)
     if (catDiff !== 0) return catDiff
     return a.sort_order - b.sort_order
   })
-
-  const { data: variants } = await supabase
-    .from('device_model_variants')
-    .select('*')
-    .eq('active', true)
-    .order('sort_order', { ascending: true })
-
-  const { data: compatibilities, error: compatibilityError } = await supabase
-    .from('device_variant_compatibility')
-    .select('id, model_id, parent_variant_type, parent_value, child_variant_type, child_value')
-
-  if (compatibilityError) {
-    console.error('Error fetching MacBook compatibilities:', compatibilityError)
-  }
-
-  const { data: catalogImages } = await supabase
-    .from('device_model_catalog_images')
-    .select('model_id, color, storage_path')
 
   return (
     <AdminPageShell>
@@ -84,7 +76,8 @@ export default async function EditDevicePage({ params }: PageProps) {
             Modifica los datos de esta unidad.
           </p>
         </header>
-        <EditDeviceForm device={device} models={sortedModels} variants={variants || []} compatibilities={compatibilities || []} catalogImages={catalogImages || []} />
+        {!catalogImages && <CatalogImagesNotice />}
+        <EditDeviceForm device={device} models={sortedModels} variants={variants} compatibilities={compatibilities} catalogImages={catalogImages ?? []} />
       </div>
     </AdminPageShell>
   )

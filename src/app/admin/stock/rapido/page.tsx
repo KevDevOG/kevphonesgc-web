@@ -2,6 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { QuickIphoneEntry } from '@/components/admin/stock/QuickIphoneEntry'
 import { redirect } from 'next/navigation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
+import { completeOrNull, loadActiveModels, loadActiveVariants, loadCatalogImages } from '@/lib/catalog/load-catalog'
+import { CatalogUnavailable } from '@/components/admin/layout/CatalogUnavailable'
+import { CatalogImagesNotice } from '@/components/admin/layout/CatalogImagesNotice'
 
 export const metadata = {
   title: 'Entrada rápida de iPhone - KevPhonesGC Admin'
@@ -15,32 +18,21 @@ export default async function QuickIphoneEntryPage() {
     redirect('/admin/login')
   }
 
-  const { data: models } = await supabase
-    .from('device_models')
-    .select('id, category, name, supports_battery_health, supports_cycles, sort_order')
-    .eq('category', 'iphone')
-    .eq('active', true)
-
-  const modelIds = (models || []).map(m => m.id)
-
-  const { data: variants } = await supabase
-    .from('device_model_variants')
-    .select('id, model_id, variant_type, value, sort_order')
-    .eq('active', true)
-    .in('model_id', modelIds)
-
-  const { data: catalogImages } = await supabase
-    .from('device_model_catalog_images')
-    .select('model_id, color, storage_path')
-    .in('model_id', modelIds)
+  // The images are only a sample inside the form: without them it still works, with a notice.
+  const [catalog, catalogImages] = await Promise.all([
+    completeOrNull(Promise.all([
+      loadActiveModels(supabase, { category: 'iphone' }),
+      loadActiveVariants(supabase, { category: 'iphone' })
+    ])),
+    completeOrNull(loadCatalogImages(supabase, { category: 'iphone' }))
+  ])
+  if (!catalog) return <CatalogUnavailable title="Entrada rápida de iPhone" retryHref="/admin/stock/rapido" />
+  const [models, variants] = catalog
 
   const { data: clients } = await supabase
     .from('clients')
     .select('id, name, phone, location')
     .order('name', { ascending: true })
-
-  const sortedModels = (models || []).sort((a, b) => a.sort_order - b.sort_order)
-  const sortedVariants = (variants || []).sort((a, b) => a.sort_order - b.sort_order)
 
   return (
     <AdminPageShell>
@@ -57,11 +49,12 @@ export default async function QuickIphoneEntryPage() {
             Describe el iPhone y revisa los datos antes de guardarlo.
           </p>
         </header>
+        {!catalogImages && <CatalogImagesNotice />}
         <QuickIphoneEntry
-          models={sortedModels}
-          variants={sortedVariants}
+          models={models}
+          variants={variants}
           compatibilities={[]}
-          catalogImages={catalogImages || []}
+          catalogImages={catalogImages ?? []}
           clients={clients || []}
         />
       </div>

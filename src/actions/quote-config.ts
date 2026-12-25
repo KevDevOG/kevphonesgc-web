@@ -2,6 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
+import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
 
 export async function saveBasePricesBulk(prices: {
   model_id: string
@@ -21,29 +23,23 @@ export async function saveBasePricesBulk(prices: {
   }
 
   // Pre-fetch active iphone models and their variants to validate the inputs
-  const { data: models, error: modelsError } = await supabase
-    .from('device_models')
-    .select('id')
-    .eq('active', true)
-    .eq('category', 'iphone')
-
-  if (modelsError) {
-    console.error('Error fetching models:', modelsError)
-    return { success: false, error: 'Error interno de validación' }
+  // and the existing prices, to keep the active state of each one. A partial read must not save:
+  // a missing price would be taken as new and activated.
+  const catalog = await completeOrNull(Promise.all([
+    loadActiveModels(supabase, { category: 'iphone' }),
+    loadActiveVariants(supabase, { category: 'iphone', types: ['storage'] }),
+    fetchAllRows<{ id: string; model_id: string; storage: string; active: boolean }>('iphone_quote_base_prices', () =>
+      supabase
+        .from('iphone_quote_base_prices')
+        .select('id, model_id, storage, active', { count: 'exact' })
+    )
+  ]))
+  if (!catalog) {
+    return { success: false, error: 'No se ha podido comprobar el catálogo completo. No se ha guardado ningún precio. Inténtalo de nuevo.' }
   }
+  const [models, variants, existingPrices] = catalog
 
-  const { data: variants, error: variantsError } = await supabase
-    .from('device_model_variants')
-    .select('model_id, value')
-    .eq('active', true)
-    .eq('variant_type', 'storage')
-
-  if (variantsError) {
-    console.error('Error fetching variants:', variantsError)
-    return { success: false, error: 'Error interno de validación' }
-  }
-
-  const validModelIds = new Set(models?.map(m => m.id))
+  const validModelIds = new Set(models.map(m => m.id))
 
   // Validate EVERY row
   const rowsToUpsert = []
@@ -67,7 +63,7 @@ export async function saveBasePricesBulk(prices: {
       return { success: false, error: 'Modelo inválido o inactivo' }
     }
 
-    const isValidVariant = variants?.some(v => v.model_id === p.model_id && v.value === p.storage)
+    const isValidVariant = variants.some(v => v.model_id === p.model_id && v.value === p.storage)
     if (!isValidVariant) {
       return { success: false, error: `Almacenamiento no válido para el modelo ${p.model_id}` }
     }
@@ -84,18 +80,8 @@ export async function saveBasePricesBulk(prices: {
     })
   }
 
-  // To preserve active state for existing rows, we should fetch existing prices first
-  const { data: existingPrices, error: existingError } = await supabase
-    .from('iphone_quote_base_prices')
-    .select('model_id, storage, active')
-
-  if (existingError) {
-    console.error('Error fetching existing prices:', existingError)
-    return { success: false, error: 'Error interno de validación' }
-  }
-
   const existingMap = new Map()
-  existingPrices?.forEach(ep => {
+  existingPrices.forEach(ep => {
     existingMap.set(`${ep.model_id}_${ep.storage}`, ep.active)
   })
 

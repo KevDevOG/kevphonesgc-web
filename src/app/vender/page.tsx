@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
 import { SellDeviceForm } from '@/components/public/sell/SellDeviceForm'
 import { PublicHeader } from '@/components/public/PublicHeader'
 import type { Metadata } from 'next'
@@ -39,30 +40,47 @@ export const dynamic = 'force-dynamic'
 export default async function VenderPage() {
   const supabase = await createClient()
 
-  const [{ data: models }, { data: variants }] = await Promise.all([
-    supabase
-    .from('device_models')
-    .select('id, name, supports_battery_health, supports_cycles')
-    .eq('active', true)
-    .eq('category', 'iphone')
-    .order('sort_order', { ascending: true }),
-    supabase
-    .from('device_model_variants')
-    .select('model_id, variant_type, value')
-    .eq('active', true)
-    .order('sort_order', { ascending: true })
-  ])
+  const catalog = await completeOrNull(Promise.all([
+    loadActiveModels(supabase, { category: 'iphone' }),
+    loadActiveVariants(supabase, { category: 'iphone', types: ['storage', 'color'] })
+  ]))
 
-  const typedModels = models || []
-  const typedVariants = variants || []
+  if (!catalog) {
+    return (
+      <div className="kevphones-sell-page flex flex-col min-h-screen bg-[#050506]">
+        <PublicHeader />
+        <main className="kevphones-sell-page__main flex-1 px-4 flex items-center justify-center">
+          <div role="alert" className="text-center max-w-md py-8">
+            <h1 className="text-xl text-white font-medium mb-4">Formulario no disponible</h1>
+            <p className="text-zinc-400 mb-8">
+              No hemos podido cargar la lista de modelos. Inténtalo de nuevo en unos instantes.
+            </p>
+            {/* Full page load on purpose: it repeats every read. */}
+            <a
+              href="/vender"
+              className="inline-block bg-purple-600 hover:bg-purple-700 text-white font-medium py-3 px-6 rounded-xl transition-colors"
+            >
+              Reintentar
+            </a>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  // Only what the form uses travels to the browser.
+  const [models, variants] = catalog
+  const formModels = models.map(({ id, name, supports_battery_health, supports_cycles }) =>
+    ({ id, name, supports_battery_health, supports_cycles }))
+  const formVariants = variants.map(({ model_id, variant_type, value }) => ({ model_id, variant_type, value }))
 
   return (
     <div className="kevphones-sell-page flex flex-col min-h-screen bg-[#050506]">
       <PublicHeader />
       <main className="kevphones-sell-page__main flex-1">
         <SellDeviceForm 
-          models={typedModels} 
-          variants={typedVariants} 
+          models={formModels}
+          variants={formVariants}
         />
         <aside className="max-w-2xl mx-auto px-4 py-8 text-center text-xs text-zinc-500 space-y-2">
           <p>

@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { CURRENT_IMAGE_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
 
 export async function upsertModelCatalogImageAction(modelId: string, color: string, storagePath: string) {
   const supabase = await createClient()
@@ -72,12 +73,17 @@ export async function upsertModelCatalogImageAction(modelId: string, color: stri
   }
 
   // Check if mapping exists to return previous path
-  const { data: existingData } = await supabase
+  const { data: existingData, error: existingError } = await supabase
     .from('device_model_catalog_images')
     .select('storage_path')
     .eq('model_id', cleanModelId)
     .eq('color', cleanColor)
     .maybeSingle()
+
+  if (existingError) {
+    console.error('Error checking current catalog image:', existingError)
+    return { success: false, error: CURRENT_IMAGE_UNAVAILABLE_ERROR }
+  }
 
   const previousPath = existingData?.storage_path || null
 
@@ -133,9 +139,14 @@ export async function deleteModelCatalogImageAction(modelId: string, color: stri
     .select('storage_path')
     .eq('model_id', cleanModelId)
     .eq('color', cleanColor)
-    .single()
+    .maybeSingle()
 
-  if (selectError || !existingData) {
+  if (selectError) {
+    console.error('Error checking current catalog image:', selectError)
+    return { success: false, error: CURRENT_IMAGE_UNAVAILABLE_ERROR }
+  }
+
+  if (!existingData) {
     return { success: false, error: 'La imagen no existe o ya fue eliminada.' }
   }
 

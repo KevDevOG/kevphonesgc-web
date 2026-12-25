@@ -2,6 +2,9 @@ import { createClient } from '@/lib/supabase/server'
 import { NewDeviceForm } from '@/components/admin/stock/NewDeviceForm'
 import { redirect } from 'next/navigation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
+import { completeOrNull, loadActiveModels, loadActiveVariants, loadCatalogImages, loadCompatibilities } from '@/lib/catalog/load-catalog'
+import { CatalogUnavailable } from '@/components/admin/layout/CatalogUnavailable'
+import { CatalogImagesNotice } from '@/components/admin/layout/CatalogImagesNotice'
 
 export const metadata = {
   title: 'Añadir dispositivo - KevPhonesGC Admin'
@@ -15,41 +18,29 @@ export default async function NewDevicePage() {
     redirect('/admin/login')
   }
 
-  const { data: models } = await supabase
-    .from('device_models')
-    .select('id, category, name, supports_battery_health, supports_cycles, sort_order')
-    .eq('active', true)
-    
-  const { data: variants } = await supabase
-    .from('device_model_variants')
-    .select('id, model_id, variant_type, value, sort_order')
-    .eq('active', true)
-
-  const { data: compatibilities, error: compatibilityError } = await supabase
-    .from('device_variant_compatibility')
-    .select('id, model_id, parent_variant_type, parent_value, child_variant_type, child_value')
-
-  if (compatibilityError) {
-    console.error('Error fetching MacBook compatibilities:', compatibilityError)
-  }
-
-  const { data: catalogImages } = await supabase
-    .from('device_model_catalog_images')
-    .select('model_id, color, storage_path')
+  // The images are only a sample inside the form: without them it still works, with a notice.
+  const [catalog, catalogImages] = await Promise.all([
+    completeOrNull(Promise.all([
+      loadActiveModels(supabase),
+      loadActiveVariants(supabase),
+      loadCompatibilities(supabase)
+    ])),
+    completeOrNull(loadCatalogImages(supabase))
+  ])
+  if (!catalog) return <CatalogUnavailable title="Añadir dispositivo" retryHref="/admin/stock/nuevo" />
+  const [models, variants, compatibilities] = catalog
 
   const { data: clients } = await supabase
     .from('clients')
     .select('id, name, phone, location')
     .order('name', { ascending: true })
 
-  const sortedModels = (models || []).sort((a, b) => {
+  const sortedModels = models.sort((a, b) => {
     const categoryOrder = { 'iphone': 1, 'apple_watch': 2, 'airpods': 3, 'ipad': 4, 'macbook': 5, 'ps5': 6, 'nintendo_switch': 7 }
     const catDiff = (categoryOrder[a.category as keyof typeof categoryOrder] || 99) - (categoryOrder[b.category as keyof typeof categoryOrder] || 99)
     if (catDiff !== 0) return catDiff
     return a.sort_order - b.sort_order
   })
-
-  const sortedVariants = (variants || []).sort((a, b) => a.sort_order - b.sort_order)
 
   return (
     <AdminPageShell>
@@ -66,7 +57,8 @@ export default async function NewDevicePage() {
             Registra una nueva unidad en stock.
           </p>
         </header>
-        <NewDeviceForm models={sortedModels} variants={sortedVariants} compatibilities={compatibilities || []} catalogImages={catalogImages || []} clients={clients || []} />
+        {!catalogImages && <CatalogImagesNotice />}
+        <NewDeviceForm models={sortedModels} variants={variants} compatibilities={compatibilities} catalogImages={catalogImages ?? []} clients={clients || []} />
       </div>
     </AdminPageShell>
   )

@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
 import type { NewDeviceInitialValues } from '@/components/admin/stock/NewDeviceForm'
 
 const ADMIN_ID = '76320352-4c29-42ad-a105-345e0b5928dd'
@@ -177,22 +178,16 @@ type CatalogVariant = { model_id: string; variant_type: string; value: string }
 type Catalog = { models: CatalogModel[]; variants: CatalogVariant[] }
 
 async function loadCatalog(supabase: Awaited<ReturnType<typeof createClient>>): Promise<Catalog | { error: string }> {
-  const { data: models, error: modelsError } = await supabase
-    .from('device_models')
-    .select('id, name')
-    .eq('category', 'iphone')
-    .eq('active', true)
-  if (modelsError || !models?.length) return { error: 'No se pudieron cargar los modelos de iPhone.' }
+  const catalog = await completeOrNull(Promise.all([
+    loadActiveModels(supabase, { category: 'iphone' }),
+    loadActiveVariants(supabase, { category: 'iphone', types: ['storage', 'color'] }),
+  ]))
+  if (!catalog) return { error: 'No se ha podido cargar el catálogo completo de iPhone. Inténtalo de nuevo.' }
 
-  const { data: variants, error: variantsError } = await supabase
-    .from('device_model_variants')
-    .select('model_id, variant_type, value')
-    .eq('active', true)
-    .in('model_id', models.map(m => m.id))
-    .in('variant_type', ['storage', 'color'])
-  if (variantsError) return { error: 'No se pudieron cargar las variantes de iPhone.' }
+  const [models, variants] = catalog
+  if (!models.length) return { error: 'No se pudieron cargar los modelos de iPhone.' }
 
-  return { models, variants: variants ?? [] }
+  return { models, variants }
 }
 
 function catalogForPrompt(c: Catalog) {

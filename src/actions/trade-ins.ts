@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { MODEL_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
 
 const ADMIN_UUID = '76320352-4c29-42ad-a105-345e0b5928dd'
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
@@ -105,23 +106,33 @@ export async function registerTradeInAction(input: RegisterTradeInInput) {
     }
 
     // 3. MODEL VALIDATION
-    const { data: model } = await supabase
+    const { data: model, error: modelError } = await supabase
       .from('device_models')
       .select('active, supports_battery_health, supports_cycles')
       .eq('id', input.modelId)
-      .single()
+      .maybeSingle()
+
+    if (modelError) {
+      console.error('[trade-ins] Model query failed:', modelError)
+      return { success: false, error: MODEL_UNAVAILABLE_ERROR }
+    }
 
     if (!model || !model.active) {
       return { success: false, error: 'El modelo seleccionado no es válido o está inactivo.' }
     }
 
     if (storage || color) {
-      const { data: variants } = await supabase
+      const { data: variants, error: variantsError } = await supabase
         .from('device_model_variants')
         .select('variant_type, value')
         .eq('model_id', input.modelId)
         .eq('active', true)
-        
+
+      if (variantsError) {
+        console.error('[trade-ins] Variants query failed:', variantsError)
+        return { success: false, error: MODEL_UNAVAILABLE_ERROR }
+      }
+
       if (storage && !variants?.some(v => v.variant_type === 'storage' && v.value === storage)) {
         return { success: false, error: 'La capacidad seleccionada no es válida para este modelo.' }
       }

@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { completeOrNull, loadCatalogImages } from '@/lib/catalog/load-catalog'
 import { PublicStockItem } from './PublicStockSection'
 
 export type PublicStockData = {
@@ -74,13 +75,12 @@ export async function getPublicStockData(): Promise<PublicStockData> {
         custom_specs
       `)
       .order('created_at', { ascending: false }),
-    supabase
-      .from('device_model_catalog_images')
-      .select('model_id, color, storage_path')
+    // Without them the stock is still shown, with the photos of each unit.
+    completeOrNull(loadCatalogImages(supabase))
   ])
 
   const devicesData = devicesResult.status === 'fulfilled' ? devicesResult.value.data : null
-  const catalogImagesData = catalogImagesResult.status === 'fulfilled' ? catalogImagesResult.value.data : null
+  const catalogImagesData = catalogImagesResult.status === 'fulfilled' ? catalogImagesResult.value : null
 
   const deviceIds = devicesData ? devicesData.map(d => d.device_id) : []
 

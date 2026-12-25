@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMacbookConfigError } from '@/lib/devices/macbook-compatibility'
+import { MODEL_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
 
 export async function createDeviceAction(prevState: any, formData: FormData) {
   const supabase = await createClient()
@@ -186,11 +187,16 @@ export async function createDeviceAction(prevState: any, formData: FormData) {
     }
   }
 
-  const { data: model } = await supabase
+  const { data: model, error: modelError } = await supabase
     .from('device_models')
     .select('category, active, supports_battery_health, supports_cycles')
     .eq('id', modelId)
-    .single()
+    .maybeSingle()
+
+  if (modelError) {
+    console.error('[devices] Model query failed:', modelError)
+    return { error: MODEL_UNAVAILABLE_ERROR }
+  }
 
   if (!model || !model.active) {
     return { error: 'El modelo seleccionado no es válido o está inactivo.' }
@@ -243,12 +249,17 @@ export async function createDeviceAction(prevState: any, formData: FormData) {
   }
 
   if (model.category !== 'other' && (storage || color || size || connectivity || caseType || caseMaterial || chip || memory)) {
-    const { data: variants } = await supabase
+    const { data: variants, error: variantsError } = await supabase
       .from('device_model_variants')
       .select('variant_type, value')
       .eq('model_id', modelId)
       .eq('active', true)
-      
+
+    if (variantsError) {
+      console.error('[devices] Variants query failed:', variantsError)
+      return { error: MODEL_UNAVAILABLE_ERROR }
+    }
+
     if (storage && !variants?.some(v => v.variant_type === 'storage' && v.value === storage)) {
       return { error: 'La capacidad seleccionada no es válida para este modelo.' }
     }
@@ -672,11 +683,16 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     finalPurchaseLocation = existingDevice.purchase_location
   }
 
-  const { data: model } = await supabase
+  const { data: model, error: modelError } = await supabase
     .from('device_models')
     .select('category, active, supports_battery_health, supports_cycles')
     .eq('id', modelId)
-    .single()
+    .maybeSingle()
+
+  if (modelError) {
+    console.error('[devices] Model query failed:', modelError)
+    return { error: MODEL_UNAVAILABLE_ERROR }
+  }
 
   if (!model || !model.active) {
     return { error: 'El modelo seleccionado no es válido o está inactivo.' }
@@ -729,12 +745,17 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
   }
 
   if (model.category !== 'other' && (storage || color || size || connectivity || caseType || caseMaterial || chip || memory)) {
-    const { data: variants } = await supabase
+    const { data: variants, error: variantsError } = await supabase
       .from('device_model_variants')
       .select('variant_type, value')
       .eq('model_id', modelId)
       .eq('active', true)
-      
+
+    if (variantsError) {
+      console.error('[devices] Variants query failed:', variantsError)
+      return { error: MODEL_UNAVAILABLE_ERROR }
+    }
+
     if (storage && !variants?.some(v => v.variant_type === 'storage' && v.value === storage)) {
       return { error: 'La capacidad seleccionada no es válida para este modelo.' }
     }

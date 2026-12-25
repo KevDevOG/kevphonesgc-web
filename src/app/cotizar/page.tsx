@@ -1,5 +1,7 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { fetchAllRows } from '@/lib/supabase/fetch-all-rows'
+import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/catalog/load-catalog'
 import IphoneQuoteFlow from '@/components/public/quote/IphoneQuoteFlow'
 import { PublicHeader } from '@/components/public/PublicHeader'
 import type { Metadata } from 'next'
@@ -92,11 +94,17 @@ export default async function CotizarPage({
   }
 
   // --- 2. IPHONE DATA LOADING ---
-  const [{ data: basePrices, error: basePricesError }, { data: settings }] = await Promise.all([
-    adminSupabase
-      .from('iphone_quote_base_prices')
-      .select('model_id, storage')
-      .eq('active', true),
+  const [catalog, { data: settings }] = await Promise.all([
+    completeOrNull(Promise.all([
+      fetchAllRows<{ id: string; model_id: string; storage: string }>('iphone_quote_base_prices', () =>
+        adminSupabase
+          .from('iphone_quote_base_prices')
+          .select('id, model_id, storage', { count: 'exact' })
+          .eq('active', true)
+      ),
+      loadActiveModels(publicSupabase, { category: 'iphone' }),
+      loadActiveVariants(publicSupabase, { category: 'iphone', types: ['storage', 'color'] })
+    ])),
     // Same public contact settings as the stock pages. Without them, the quote works as usual.
     publicSupabase
       .from('business_settings')
@@ -106,53 +114,26 @@ export default async function CotizarPage({
   ])
   const whatsappPhone = settings?.contact_enabled === true ? settings.whatsapp_phone : null
 
-  let iphoneModels: any[] = []
-  
-  if (!basePricesError && basePrices && basePrices.length > 0) {
-    const activeModelIds = Array.from(new Set(basePrices.map(bp => bp.model_id)))
+  // An incomplete read shows the notice below: without its colors a model could not be valued.
+  const [basePrices, models, variants] = catalog ?? [[], [], []]
+  // Prices have no order of their own: storages follow the order of the catalog.
+  const storageOrder = new Map(
+    variants.filter(v => v.variant_type === 'storage').map((v, index) => [`${v.model_id}|${v.value}`, index])
+  )
+  const position = (bp: { model_id: string; storage: string }) =>
+    storageOrder.get(`${bp.model_id}|${bp.storage}`) ?? Number.MAX_SAFE_INTEGER
+  basePrices.sort((a, b) => position(a) - position(b))
 
-    const [{ data: modelsData }, { data: variantsData }] = await Promise.all([
-      publicSupabase
-      .from('device_models')
-      .select('id, name, supports_battery_health, supports_cycles, sort_order')
-      .in('id', activeModelIds)
-      .eq('category', 'iphone')
-      .eq('active', true)
-      .order('sort_order', { ascending: true }),
-      publicSupabase
-      .from('device_model_variants')
-      .select('model_id, variant_type, value, sort_order')
-      .in('model_id', activeModelIds)
-      .in('variant_type', ['storage', 'color'])
-      .eq('active', true)
-      .order('sort_order', { ascending: true })
-    ])
-
-    if (modelsData) {
-      iphoneModels = modelsData
-        .map(m => {
-          const activeStorages = Array.from(new Set(
-            basePrices
-              .filter(bp => bp.model_id === m.id)
-              .map(bp => bp.storage)
-          ))
-          const colors = Array.from(new Set(
-            (variantsData || [])
-              .filter(v => v.model_id === m.id && v.variant_type === 'color')
-              .map(v => v.value)
-          ))
-          return {
-            id: m.id,
-            name: m.name,
-            supports_battery_health: m.supports_battery_health,
-            supports_cycles: m.supports_cycles,
-            storages: activeStorages,
-            colors: colors
-          }
-        })
-        .filter(m => m.storages.length > 0)
-    }
-  }
+  const iphoneModels = models
+    .map(m => ({
+      id: m.id,
+      name: m.name,
+      supports_battery_health: m.supports_battery_health,
+      supports_cycles: m.supports_cycles,
+      storages: Array.from(new Set(basePrices.filter(bp => bp.model_id === m.id).map(bp => bp.storage))),
+      colors: Array.from(new Set(variants.filter(v => v.model_id === m.id && v.variant_type === 'color').map(v => v.value)))
+    }))
+    .filter(m => m.storages.length > 0)
 
   if (iphoneModels.length === 0) {
     return (
