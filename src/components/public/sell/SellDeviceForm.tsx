@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
-import { GuidedPhotoUpload, SelectedPhoto } from './GuidedPhotoUpload'
+import { GuidedPhotoUpload, type SelectedPhoto, type SlotPhotos } from './GuidedPhotoUpload'
 import { createSaleRequestUploadSessionAction } from '@/actions/public-sale-request-uploads'
 import { finalizePublicSaleRequestAction } from '@/actions/public-sale-request-finalize'
 import { createClient } from '@/lib/supabase/client'
 import { trackSaleRequestStarted, trackSaleRequestSubmitted } from '@/lib/analytics/events'
+import { getPhotoMimeType, getPhotoPlan, SALE_PHOTO_LABELS, type SalePhotoType } from '@/lib/sale-requests/photos'
 import Link from 'next/link'
 
 interface SellDeviceFormProps {
@@ -13,14 +14,8 @@ interface SellDeviceFormProps {
   variants: any[]
 }
 
-function getTrustedMimeType(file: File): string {
-  const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
-  if (ACCEPTED.includes(file.type)) return file.type
-  const lowerName = file.name.toLowerCase()
-  if (lowerName.endsWith('.heic')) return 'image/heic'
-  if (lowerName.endsWith('.heif')) return 'image/heif'
-  return ''
-}
+/** Error with a message written for the visitor. Any other one means that the connection failed. */
+class SubmitError extends Error {}
 
 export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
   // Step 1: Tipo, Step 2: Modelo, Step 3: Capacidad, Step 4: Color, Step 5: Estado, Step 6: Datos, Step 7: Fotos, Step 8: Revisar
@@ -67,8 +62,44 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
   const [notes, setNotes] = useState('')
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false)
 
-  const [requiredPhotos, setRequiredPhotos] = useState<Record<string, SelectedPhoto | null>>({})
+  // Kept while moving between steps, and after a failed submission
+  const [slotPhotos, setSlotPhotos] = useState<SlotPhotos>({})
   const [extraPhotos, setExtraPhotos] = useState<SelectedPhoto[]>([])
+  const previewUrlsRef = useRef(new Set<string>())
+  // Upload session of the last attempt, and the path of each file that is already in it
+  const uploadRef = useRef({ sessionId: null as string | null, paths: new Map<File, string>() })
+
+  useEffect(() => {
+    const urls = previewUrlsRef.current
+    return () => {
+      urls.forEach(url => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
+
+  const createPhoto = (file: File): SelectedPhoto => {
+    const previewUrl = URL.createObjectURL(file)
+    previewUrlsRef.current.add(previewUrl)
+    return { file, previewUrl }
+  }
+
+  const releasePhoto = (photo: SelectedPhoto | undefined) => {
+    if (!photo) return
+    URL.revokeObjectURL(photo.previewUrl)
+    previewUrlsRef.current.delete(photo.previewUrl)
+  }
+
+  // Only the photos that apply to the declared condition are counted, shown and sent
+  const photoPlan = getPhotoPlan({ deviceCondition, fullyFunctional })
+  const missingPhotos = photoPlan.required.filter(slot => !slotPhotos[slot]).map(slot => SALE_PHOTO_LABELS[slot])
+  const photosToSend: Array<{ photoType: SalePhotoType; file: File }> = [
+    ...[...photoPlan.required, ...photoPlan.optional].flatMap(slot => {
+      const photo = slotPhotos[slot]
+      return photo ? [{ photoType: slot, file: photo.file }] : []
+    }),
+    ...extraPhotos.map(photo => ({ photoType: 'extra' as const, file: photo.file }))
+  ]
+  const optionalPhotoCount = photosToSend.length - (photoPlan.required.length - missingPhotos.length)
 
   const [isPrefilled, setIsPrefilled] = useState(false)
   const [prefillTradeInTarget, setPrefillTradeInTarget] = useState<any | null>(null)
@@ -224,10 +255,8 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
         return
       }
     } else if (step === 7) {
-      const requiredTypes = ['front_off', 'front_on', 'back', 'right_side', 'left_side', 'top', 'bottom']
-      const hasAllRequired = requiredTypes.every(t => requiredPhotos[t])
-      if (!hasAllRequired) {
-        setValidationError('Por favor, sube las 7 fotos obligatorias antes de continuar.')
+      if (missingPhotos.length > 0) {
+        setValidationError(`Para continuar, añade: ${missingPhotos.join(', ')}.`)
         return
       }
     }
@@ -239,6 +268,12 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
     setValidationError(null)
     setSubmitError(null)
     setStep(s => Math.max(1, s - 1))
+  }
+
+  const showSuccess = () => {
+    trackSaleRequestSubmitted()
+    setIsSuccess(true)
+    sessionStorage.removeItem('kevphones_quote_prefill_v1')
   }
 
   const handleSubmit = async () => {
@@ -269,11 +304,8 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
       return
     }
     
-    const requiredTypes = ['front_off', 'front_on', 'back', 'right_side', 'left_side', 'top', 'bottom']
-    const hasAllRequired = requiredTypes.every(t => requiredPhotos[t])
-    
-    if (!hasAllRequired) {
-      setSubmitError('Faltan fotos requeridas.')
+    if (missingPhotos.length > 0) {
+      setSubmitError(`Faltan fotos obligatorias: ${missingPhotos.join(', ')}.`)
       return
     }
 
@@ -284,82 +316,55 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
     try {
       const sessionRes = await createSaleRequestUploadSessionAction({
         customerPhone,
-        category: 'iphone'
+        category: 'iphone',
+        deviceCondition,
+        fullyFunctional,
+        photoTypes: photosToSend.map(photo => photo.photoType),
+        sessionId: uploadRef.current.sessionId
       })
 
-      if (!sessionRes.success || !sessionRes.sessionId || !sessionRes.requiredUploads) {
-        setSubmitError(sessionRes.error || 'Error al iniciar sesión.')
-        setIsSubmitting(false)
+      // The previous attempt was saved, but its answer did not arrive
+      if (sessionRes.success && sessionRes.alreadySubmitted) {
+        showSuccess()
         return
       }
+
+      if (!sessionRes.success || !sessionRes.sessionId || !sessionRes.requiredUploads) {
+        throw new SubmitError(sessionRes.error || 'No se pudo preparar la subida de fotos. Inténtalo de nuevo.')
+      }
+
+      if (uploadRef.current.sessionId !== sessionRes.sessionId) {
+        uploadRef.current = { sessionId: sessionRes.sessionId, paths: new Map() }
+      }
+      const uploadedPaths = uploadRef.current.paths
 
       setSubmitStatus('Subiendo fotos...')
       
       const supabase = createClient()
       const bucket = 'sale-request-images'
-      let uploadedCount = 0
-      const totalUploads = sessionRes.requiredUploads.length + (sessionRes.optionalUploads ? extraPhotos.length : 0)
-
+      const targets = [...sessionRes.requiredUploads, ...(sessionRes.optionalUploads ?? [])]
       const finalPhotos: Array<{ photoType: string, storagePath: string }> = []
 
-      // Upload required
-      for (const target of sessionRes.requiredUploads) {
-        const photo = requiredPhotos[target.photoType]
-        if (!photo) throw new Error('Missing photo')
-        
-        const trustedMime = getTrustedMimeType(photo.file)
-        if (!trustedMime) throw new Error('Formato de imagen no válido.')
-        
-        const { error } = await supabase.storage.from(bucket).uploadToSignedUrl(
-          target.path,
-          target.token,
-          photo.file,
-          { contentType: trustedMime }
-        )
+      for (const [index, { photoType, file }] of photosToSend.entries()) {
+        setSubmitStatus(`Subiendo foto ${index + 1} de ${photosToSend.length}`)
 
-        if (error) {
-          throw new Error('No se pudieron subir todas las fotos. Inténtalo de nuevo.')
-        }
+        let storagePath = uploadedPaths.get(file)
+        if (!storagePath) {
+          const targetIndex = targets.findIndex(target => target.photoType === photoType)
+          const contentType = getPhotoMimeType(file)
+          if (targetIndex < 0) throw new SubmitError('No se pudo preparar la subida de fotos. Inténtalo de nuevo.')
+          if (!contentType) throw new SubmitError('Formato de imagen no válido.')
 
-        finalPhotos.push({
-          photoType: target.photoType,
-          storagePath: target.path
-        })
-        uploadedCount++
-        setSubmitStatus(`Subiendo foto ${uploadedCount} de ${totalUploads}`)
-      }
-
-      // Upload extras
-      if (extraPhotos.length > 0) {
-        if (!sessionRes.optionalUploads || sessionRes.optionalUploads.length < extraPhotos.length) {
-          throw new Error('No se pudieron subir todas las fotos. Inténtalo de nuevo.')
-        }
-        for (let i = 0; i < extraPhotos.length; i++) {
-          const target = sessionRes.optionalUploads[i]
-          if (!target) throw new Error('No se pudieron subir todas las fotos. Inténtalo de nuevo.')
-          
-          const photo = extraPhotos[i]
-          const trustedMime = getTrustedMimeType(photo.file)
-          if (!trustedMime) throw new Error('Formato de imagen no válido.')
-
-          const { error } = await supabase.storage.from(bucket).uploadToSignedUrl(
-            target.path,
-            target.token,
-            photo.file,
-            { contentType: trustedMime }
-          )
-
+          const [target] = targets.splice(targetIndex, 1)
+          const { error } = await supabase.storage.from(bucket).uploadToSignedUrl(target.path, target.token, file, { contentType })
           if (error) {
-            throw new Error('No se pudieron subir todas las fotos. Inténtalo de nuevo.')
+            throw new SubmitError('No se pudieron subir todas las fotos. Comprueba tu conexión y vuelve a intentarlo: tus datos y fotos siguen aquí.')
           }
-
-          finalPhotos.push({
-            photoType: 'extra',
-            storagePath: target.path
-          })
-          uploadedCount++
-          setSubmitStatus(`Subiendo foto ${uploadedCount} de ${totalUploads}`)
+          storagePath = target.path
+          uploadedPaths.set(file, storagePath)
         }
+
+        finalPhotos.push({ photoType, storagePath })
       }
 
       setSubmitStatus('Enviando solicitud...')
@@ -394,15 +399,15 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
       })
 
       if (!finalizeRes.success) {
-        throw new Error(finalizeRes.error || 'Error al finalizar.')
+        throw new SubmitError(finalizeRes.error || 'No se pudo enviar la solicitud. Inténtalo de nuevo.')
       }
 
-      trackSaleRequestSubmitted()
-      setIsSuccess(true)
-      sessionStorage.removeItem('kevphones_quote_prefill_v1')
+      showSuccess()
 
-    } catch (e: any) {
-      setSubmitError(e.message || 'Error inesperado.')
+    } catch (e) {
+      setSubmitError(e instanceof SubmitError
+        ? e.message
+        : 'No se pudo completar el envío. Comprueba tu conexión y vuelve a intentarlo: tus datos y fotos siguen aquí.')
       setIsSubmitting(false)
     }
   }
@@ -845,17 +850,32 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
           {step === 7 && (
             <>
               <div className="kevphones-sell__question">
-                <h2 tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-white mb-2">Enséñanos el estado del iPhone</h2>
-                <p className="text-zinc-400">Necesitamos estas fotos para revisar correctamente el dispositivo.</p>
+                <h2 tabIndex={-1} className="text-2xl sm:text-3xl font-bold text-white mb-2">{deviceCondition === 'sealed' ? 'Enséñanos la caja precintada' : 'Enséñanos el estado del iPhone'}</h2>
+                <p className="text-zinc-400">
+                  {deviceCondition === 'sealed'
+                    ? 'Solo necesitamos dos fotos de la caja cerrada. No la abras.'
+                    : fullyFunctional
+                      ? 'Solo necesitamos tres fotos para revisar tu iPhone.'
+                      : 'Solo necesitamos dos fotos. Si la pantalla enciende, puedes añadir también esa foto.'}
+                </p>
               </div>
               <div className="flex-1  min-h-0 pr-1 sm:pr-2 pb-4">
                 <GuidedPhotoUpload
-                  requiredPhotos={requiredPhotos}
+                  requiredSlots={photoPlan.required}
+                  optionalSlots={photoPlan.optional}
+                  slotPhotos={slotPhotos}
                   extraPhotos={extraPhotos}
                   disabled={isSubmitting}
-                  onRequiredChange={(slot, photo) => setRequiredPhotos(p => ({ ...p, [slot]: photo }))}
-                  onExtraAdd={(photo) => setExtraPhotos(p => [...p, photo])}
-                  onExtraRemove={(index) => setExtraPhotos(p => p.filter((_, i) => i !== index))}
+                  onSlotChange={(slot, file) => {
+                    releasePhoto(slotPhotos[slot])
+                    setSlotPhotos({ ...slotPhotos, [slot]: file ? createPhoto(file) : undefined })
+                    setValidationError(null)
+                  }}
+                  onExtraAdd={(file) => setExtraPhotos([...extraPhotos, createPhoto(file)])}
+                  onExtraRemove={(index) => {
+                    releasePhoto(extraPhotos[index])
+                    setExtraPhotos(extraPhotos.filter((_, i) => i !== index))
+                  }}
                 />
               </div>
             </>
@@ -933,9 +953,9 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
 
                   <div>
                     <h3 className="text-xs uppercase tracking-widest text-zinc-500 font-bold mb-2">Fotos</h3>
-                    <p className="text-white text-sm">7 fotos obligatorias completas</p>
-                    {extraPhotos.length > 0 && (
-                      <p className="text-sm text-zinc-400">+{extraPhotos.length} fotos extra</p>
+                    <p className="text-white text-sm">{photoPlan.required.length} fotos obligatorias completas</p>
+                    {optionalPhotoCount > 0 && (
+                      <p className="text-sm text-zinc-400">+{optionalPhotoCount} {optionalPhotoCount === 1 ? 'foto opcional' : 'fotos opcionales'}</p>
                     )}
                   </div>
                 </div>

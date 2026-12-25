@@ -2235,7 +2235,8 @@ body {
 .kevphones-sell-success p { font-size: 16px; line-height: 1.6; }
 .kevphones-sell-success a { margin-top: 12px; padding: 12px 20px; }
 .kevphones-sell .kevphones-sale-photos { font-family: var(--font-geist-sans), Arial, sans-serif; }
-.kevphones-sell .kevphones-sale-photos > div > .grid {
+.kevphones-sell .kevphones-sale-photos > div > .grid,
+.kevphones-sell .kevphones-sale-photos__optional > .grid {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
@@ -2280,7 +2281,8 @@ body {
   outline-offset: 2px;
 }
 @media (min-width: 640px) {
-  .kevphones-sell .kevphones-sale-photos > div > .grid {
+  .kevphones-sell .kevphones-sale-photos > div > .grid,
+  .kevphones-sell .kevphones-sale-photos__optional > .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -2513,7 +2515,14 @@ body {
 .kevphones-sell .kevphones-sell__navigation .kevphones-sell__next { margin-left: auto; }
 .kevphones-sell .kevphones-sale-photos__status { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }
 .kevphones-sell .kevphones-sale-photos__count { color: var(--color-purple-400); font-size: 16px; font-weight: 600; }
-.kevphones-sell .kevphones-sale-photos > div + div { margin-top: 24px; padding-top: 20px; }
+.kevphones-sell .kevphones-sale-photos__optional { margin-top: 24px; border-block: 1px solid #34303c; }
+.kevphones-sell .kevphones-sale-photos__optional > summary { display: flex; flex-wrap: wrap; min-height: 48px; align-items: center; gap: 4px 12px; padding: 12px 0; color: #ffffff; font-size: 16px; font-weight: 600; cursor: pointer; list-style: none; }
+.kevphones-sell .kevphones-sale-photos__optional > summary::-webkit-details-marker { display: none; }
+.kevphones-sell .kevphones-sale-photos__optional > summary::after { content: ''; width: 8px; height: 8px; margin: -4px 6px 0 auto; border: solid var(--color-purple-400); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.kevphones-sell .kevphones-sale-photos__optional[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.kevphones-sell .kevphones-sale-photos__optional > summary:focus-visible { outline: 2px solid var(--color-purple-500); outline-offset: 2px; }
+.kevphones-sell .kevphones-sale-photos__optional > div { margin-block: 8px 20px; }
+.kevphones-sell .kevphones-sale-photos button.kevphones-sale-photos__remove { width: auto; min-height: 48px; padding: 12px 16px; border: 1px solid #34303c; color: #d4d4d8; font-size: 14px; }
 .kevphones-sell .kevphones-sale-photos [data-photo-slot] { background: #050506; border-color: #34303c; }
 .kevphones-sell .kevphones-sale-photos [data-photo-slot] > div:first-child > span { background: transparent; border: 0; padding: 0; }
 

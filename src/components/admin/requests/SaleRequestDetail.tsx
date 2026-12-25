@@ -8,6 +8,7 @@ import { updateSaleRequestStatusAction, deleteSaleRequestAction } from '@/action
 import { PurchaseFromRequestForm } from '@/components/admin/requests/PurchaseFromRequestForm'
 import { TradeInFromRequestForm } from '@/components/admin/requests/TradeInFromRequestForm'
 import { buildSaleRequestMessage, buildWhatsAppLink } from '@/lib/sale-requests/whatsapp'
+import { SALE_PHOTO_LABELS } from '@/lib/sale-requests/photos'
 
 type DeviceModel = {
   id: string
@@ -94,16 +95,7 @@ const sourceLabels: Record<string, string> = {
   other: 'Otro'
 }
 
-const photoTypeLabels: Record<string, string> = {
-  front_off: 'Frontal apagada',
-  front_on: 'Frontal encendida',
-  back: 'Trasera',
-  right_side: 'Lado derecho',
-  left_side: 'Lado izquierdo',
-  top: 'Parte superior',
-  bottom: 'Parte inferior',
-  extra: 'Foto extra'
-}
+const photoLabels: Record<string, string> = SALE_PHOTO_LABELS
 
 const statusLabels: Record<string, string> = {
   new: 'Nueva',
@@ -325,7 +317,7 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
           </div>
           {images.length > 0 ? <div className="admin-request-detail__gallery">
             {images.map(img => {
-              const label = photoTypeLabels[img.photo_type] || 'Foto'
+              const label = photoLabels[img.photo_type] || 'Foto'
               return img.signedUrl ? (
                 <button key={img.id} type="button" className="admin-request-detail__photo" onClick={() => openLightbox(img)} aria-label={`Ampliar foto: ${label}`}>
                   <span className="admin-request-detail__photo-stage"><img src={img.signedUrl} alt={label} /></span>
@@ -581,12 +573,12 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
             <div className="flex-1 min-h-0 relative flex items-center justify-center">
               <img 
                 src={selectedPhoto.signedUrl} 
-                alt={photoTypeLabels[selectedPhoto.photo_type] || 'Foto'} 
+                alt={photoLabels[selectedPhoto.photo_type] || 'Foto'}
                 className="max-w-full max-h-full object-contain rounded-lg"
               />
             </div>
             <div className="shrink-0 pt-6 text-center">
-              <p className="text-xl font-bold text-white">{photoTypeLabels[selectedPhoto.photo_type] || 'Foto'}</p>
+              <p className="text-xl font-bold text-white">{photoLabels[selectedPhoto.photo_type] || 'Foto'}</p>
             </div>
           </div>
         </div>,

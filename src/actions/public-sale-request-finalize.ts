@@ -2,6 +2,7 @@
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { sendSaleRequestAdminNotification } from '@/lib/notifications/sale-request-email'
+import { getPhotoTypesError } from '@/lib/sale-requests/photos'
 
 export type FinalizeRequestInput = {
   sessionId: string
@@ -159,20 +160,10 @@ export async function finalizePublicSaleRequestAction(
   }
 
   // 8. Photo Metadata
-  if (!Array.isArray(input.photos) || input.photos.length < 7 || input.photos.length > 10) {
+  if (!Array.isArray(input.photos)) {
     return { success: false, error: 'Cantidad de fotos no válida.' }
   }
 
-  let hasFrontOff = false
-  let hasFrontOn = false
-  let hasBack = false
-  let hasRightSide = false
-  let hasLeftSide = false
-  let hasTop = false
-  let hasBottom = false
-  let extraCount = 0
-
-  const validPhotoTypes = ['front_off', 'front_on', 'back', 'right_side', 'left_side', 'top', 'bottom', 'extra']
   const storagePaths = new Set<string>()
 
   const mappedPhotos: Array<{ photo_type: string, storage_path: string }> = []
@@ -192,44 +183,15 @@ export async function finalizePublicSaleRequestAction(
     }
     storagePaths.add(trimmedPath)
 
-    if (!validPhotoTypes.includes(photoType)) {
-      return { success: false, error: 'Tipo de foto no válido.' }
-    }
-
-    if (photoType === 'front_off') {
-      if (hasFrontOff) return { success: false, error: 'Foto duplicada requerida.' }
-      hasFrontOff = true
-    } else if (photoType === 'front_on') {
-      if (hasFrontOn) return { success: false, error: 'Foto duplicada requerida.' }
-      hasFrontOn = true
-    } else if (photoType === 'back') {
-      if (hasBack) return { success: false, error: 'Foto duplicada requerida.' }
-      hasBack = true
-    } else if (photoType === 'right_side') {
-      if (hasRightSide) return { success: false, error: 'Foto duplicada requerida.' }
-      hasRightSide = true
-    } else if (photoType === 'left_side') {
-      if (hasLeftSide) return { success: false, error: 'Foto duplicada requerida.' }
-      hasLeftSide = true
-    } else if (photoType === 'top') {
-      if (hasTop) return { success: false, error: 'Foto duplicada requerida.' }
-      hasTop = true
-    } else if (photoType === 'bottom') {
-      if (hasBottom) return { success: false, error: 'Foto duplicada requerida.' }
-      hasBottom = true
-    } else if (photoType === 'extra') {
-      extraCount++
-      if (extraCount > 3) return { success: false, error: 'Demasiadas fotos extra.' }
-    }
-
     mappedPhotos.push({
       photo_type: photoType,
       storage_path: trimmedPath
     })
   }
 
-  if (!hasFrontOff || !hasFrontOn || !hasBack || !hasRightSide || !hasLeftSide || !hasTop || !hasBottom) {
-    return { success: false, error: 'Faltan tipos de foto requeridos.' }
+  const photoTypesError = getPhotoTypesError(input, mappedPhotos.map(photo => photo.photo_type))
+  if (photoTypesError) {
+    return { success: false, error: photoTypesError }
   }
 
   try {

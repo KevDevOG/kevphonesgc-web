@@ -1,6 +1,7 @@
 'use server'
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { getPhotoTypesError, LEGACY_PHOTO_TYPES } from '@/lib/sale-requests/photos'
 import crypto from 'crypto'
 
 export type CreateSessionInput = {
@@ -8,6 +9,12 @@ export type CreateSessionInput = {
   category: string
   customerName?: string | null
   customerLocation?: string | null
+  /** Device and photos to upload. Pages opened before migration 067 do not send them. */
+  deviceCondition?: string
+  fullyFunctional?: boolean
+  photoTypes?: string[]
+  /** Session of a previous attempt that failed, to continue with it. */
+  sessionId?: string | null
 }
 
 export type UploadTarget = {
@@ -19,11 +26,17 @@ export type UploadTarget = {
 export type CreateSessionResponse = {
   success: boolean
   sessionId?: string
+  /** The session of the previous attempt already ended in a request: there is nothing left to send. */
+  alreadySubmitted?: boolean
   expiresInSeconds?: number
   requiredUploads?: UploadTarget[]
   optionalUploads?: UploadTarget[]
   error?: string
 }
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SESSION_SECONDS = 7200 // 2 hours
+const MIN_SECONDS_TO_RESUME = 600
 
 export async function createSaleRequestUploadSessionAction(
   input: CreateSessionInput
@@ -77,42 +90,87 @@ export async function createSaleRequestUploadSessionAction(
     }
   }
 
+  let photoTypes: string[] = LEGACY_PHOTO_TYPES
+  if (input.photoTypes !== undefined) {
+    if (
+      !Array.isArray(input.photoTypes) ||
+      typeof input.deviceCondition !== 'string' ||
+      typeof input.fullyFunctional !== 'boolean'
+    ) {
+      return { success: false, error: 'Datos no válidos.' }
+    }
+    const photoTypesError = getPhotoTypesError(
+      { deviceCondition: input.deviceCondition, fullyFunctional: input.fullyFunctional },
+      input.photoTypes
+    )
+    if (photoTypesError) return { success: false, error: photoTypesError }
+    photoTypes = input.photoTypes
+  }
+
+  if (input.sessionId && (typeof input.sessionId !== 'string' || !UUID_REGEX.test(input.sessionId))) {
+    return { success: false, error: 'Datos no válidos.' }
+  }
+
   try {
     const adminClient = createSupabaseAdminClient()
 
-    // Create temporary session via RPC
-    const { data: sessionId, error: rpcError } = await adminClient.rpc(
-      'create_sale_request_upload_session',
-      {
-        p_customer_phone: normalizedPhone,
-        p_category: category,
-      }
-    )
+    let sessionId: string | null = null
+    let expiresInSeconds = SESSION_SECONDS
 
-  if (rpcError || !sessionId) {
-    if (rpcError?.message?.includes('reciente con este teléfono')) {
-      return {
-        success: false,
-        error: 'Ya existe una sesión reciente. Espera un momento antes de intentarlo de nuevo.',
+    // Continue the session of a failed attempt, only if it belongs to the same phone
+    if (input.sessionId) {
+      const { data: previous, error: previousError } = await adminClient
+        .from('sale_request_upload_sessions')
+        .select('customer_phone, category, expires_at, completed_at')
+        .eq('id', input.sessionId)
+        .maybeSingle()
+
+      if (previousError) {
+        return { success: false, error: 'No se pudo preparar la subida de fotos. Inténtalo de nuevo.' }
+      }
+      // The session of another phone is ignored, and nothing is said about it
+      if (previous && previous.customer_phone === normalizedPhone && previous.category === category) {
+        // The request was saved but its answer never arrived: sending it again would duplicate it
+        if (previous.completed_at) {
+          return { success: true, sessionId: input.sessionId, alreadySubmitted: true }
+        }
+        const secondsLeft = Math.floor((new Date(previous.expires_at).getTime() - Date.now()) / 1000)
+        if (secondsLeft >= MIN_SECONDS_TO_RESUME) {
+          sessionId = input.sessionId
+          expiresInSeconds = secondsLeft
+        }
       }
     }
-    return {
-      success: false,
-      error: 'No se pudo preparar la subida de fotos. Inténtalo de nuevo.',
+
+    // Create temporary session via RPC
+    if (!sessionId) {
+      const { data: newSessionId, error: rpcError } = await adminClient.rpc(
+        'create_sale_request_upload_session',
+        {
+          p_customer_phone: normalizedPhone,
+          p_category: category,
+        }
+      )
+
+      if (rpcError || !newSessionId) {
+        if (rpcError?.message?.includes('reciente con este teléfono')) {
+          return {
+            success: false,
+            error: 'Ya existe una sesión reciente. Espera un momento antes de intentarlo de nuevo.',
+          }
+        }
+        return {
+          success: false,
+          error: 'No se pudo preparar la subida de fotos. Inténtalo de nuevo.',
+        }
+      }
+      sessionId = newSessionId as string
     }
-  }
 
   const bucket = 'sale-request-images'
 
-  const requiredPhotoTypes = [
-    'front_off',
-    'front_on',
-    'back',
-    'right_side',
-    'left_side',
-    'top',
-    'bottom'
-  ]
+  const requiredPhotoTypes = photoTypes.filter(type => type !== 'extra')
+  const extraCount = photoTypes.length - requiredPhotoTypes.length
 
   const requiredUploads: UploadTarget[] = []
   const optionalUploads: UploadTarget[] = []
@@ -140,7 +198,7 @@ export async function createSaleRequestUploadSessionAction(
 
   // Generate optional extra targets
   if (!hasError) {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < extraCount; i++) {
       const path = `${sessionId}/extra/${crypto.randomUUID()}`
       const { data, error } = await adminClient.storage
         .from(bucket)
@@ -171,7 +229,7 @@ export async function createSaleRequestUploadSessionAction(
     return {
       success: true,
       sessionId,
-      expiresInSeconds: 7200, // 2 hours
+      expiresInSeconds,
       requiredUploads,
       optionalUploads,
     }
