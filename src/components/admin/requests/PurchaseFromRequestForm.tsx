@@ -60,7 +60,7 @@ export function PurchaseFromRequestForm({ request }: { request: SaleRequest }) {
       if (res.error) {
         setError(res.error)
         
-        // Handle partial success (device created, but request status failed to update)
+        // The device was already created by a previous attempt
         if (res.partialSuccess && res.deviceId) {
           setTimeout(() => {
             router.push(`/admin/stock/${res.deviceId}`)

@@ -221,6 +221,11 @@ export function SaleRequestDetail({ request, images, tradeInContext }: SaleReque
         setError(res.error)
         setShowDeleteConfirm(false)
       } else {
+        if (res.warning) {
+          setError(res.warning)
+          setShowDeleteConfirm(false)
+          await new Promise(resolve => setTimeout(resolve, 4000))
+        }
         router.push('/admin/solicitudes')
         router.refresh()
       }

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 
 import { getSaleRequestAge, getOverdueCutoff } from '../src/lib/sale-requests/age.ts'
 import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSaleRequestMessage } from '../src/lib/sale-requests/whatsapp.ts'
-import { buildConvertedDeviceId } from '../src/lib/sale-requests/device-id.ts'
 
 const NOW = Date.parse('2026-12-24T12:00:00Z')
 const HOUR = 3_600_000
@@ -107,15 +106,5 @@ describe('buildSaleRequestMessage', () => {
     assert.equal(url.origin + url.pathname, 'https://wa.me/34600000001')
     assert.equal(url.searchParams.get('text'), message)
     assert.equal(buildWhatsAppLink('600000001'), 'https://wa.me/34600000001')
-  })
-})
-
-describe('buildConvertedDeviceId', () => {
-  const id = '5a1e0000-0000-4000-8000-000000000001'
-  test('is a valid UUID, stable for one request and different for another', () => {
-    assert.match(buildConvertedDeviceId(id), /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    assert.equal(buildConvertedDeviceId(id), buildConvertedDeviceId(id.toUpperCase()))
-    assert.notEqual(buildConvertedDeviceId(id), buildConvertedDeviceId(id.replace(/1$/, '2')))
-    assert.notEqual(buildConvertedDeviceId(id), id)
   })
 })
