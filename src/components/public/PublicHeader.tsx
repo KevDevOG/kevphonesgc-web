@@ -9,7 +9,7 @@ export function PublicHeader() {
 
   const isHome = pathname === '/'
   const isStock = pathname === '/stock'
-  const inStock = isStock || pathname === '/stock/iphone'
+  const inStock = isStock || pathname.startsWith('/stock/')
   const isVender = pathname === '/vender'
   const isCotizar = pathname === '/cotizar'
 

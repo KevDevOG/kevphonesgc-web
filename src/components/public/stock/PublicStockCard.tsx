@@ -1,75 +1,20 @@
-import { PublicStockItem } from './PublicStockSection'
+import Link from 'next/link'
+import {
+  formatPrice,
+  getActiveWarrantyExpiry,
+  getConditionLabel,
+  getDevicePath,
+  getDeviceTitle,
+  getEffectivePrice,
+  getIdentitySpecs,
+  getProductTypeLabel,
+  parseCustomSpecs,
+  type PublicStockItem,
+} from '@/lib/catalog/public-device'
 
 interface PublicStockCardProps {
   device: PublicStockItem
   onSelect: () => void
-}
-
-// warranty_until is a SQL date (YYYY-MM-DD), valid through that entire local day.
-// Shared with the detail modal so validation and expiry rules cannot diverge.
-export function getActiveWarrantyExpiry(warrantyUntil: string | null): Date | null {
-  if (!warrantyUntil || !/^\d{4}-\d{2}-\d{2}$/.test(warrantyUntil)) return null
-
-  const [year, month, day] = warrantyUntil.split('-').map(Number)
-  const expiry = new Date(`${warrantyUntil}T00:00:00`)
-  // Reject invalid dates, including values that JavaScript normalizes (e.g. February 31).
-  if (
-    expiry.getFullYear() !== year ||
-    expiry.getMonth() !== month - 1 ||
-    expiry.getDate() !== day
-  ) return null
-
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return expiry >= today ? expiry : null
-}
-
-// Same public condition labels used by the existing product detail UI.
-const CONDITION_LABELS: Record<string, string> = {
-  sealed: 'Precintado',
-  like_new: 'Como nuevo',
-  good: 'Buen estado',
-  marked: 'Con marcas'
-}
-
-const otherProductTypeMap: Record<string, string> = {
-  android_phone: 'Móvil Android',
-  laptop: 'Portátil',
-  desktop_pc: 'PC sobremesa',
-  tablet: 'Tablet',
-  console: 'Consola',
-  other: 'Otro'
-}
-
-function getOtherProductTypeLabel(type?: string | null): string | null {
-  if (!type) return null
-  return otherProductTypeMap[type] || type
-}
-
-function getDeviceTitle(device: PublicStockItem): string {
-  const modelName = device.model_name || ''
-  if (device.category !== 'other') {
-    return modelName
-  }
-  const brand = (device.brand || '').trim()
-  if (!brand) return modelName
-  if (modelName.toLowerCase().startsWith(brand.toLowerCase())) {
-    return modelName
-  }
-  return `${brand} ${modelName}`
-}
-
-function parseCustomSpecs(specs: any): Record<string, string> {
-  if (!specs) return {}
-  if (typeof specs === 'string') {
-    try {
-      const parsed = JSON.parse(specs)
-      return typeof parsed === 'object' && parsed !== null ? parsed : {}
-    } catch {
-      return {}
-    }
-  }
-  return typeof specs === 'object' ? specs : {}
 }
 
 function getOtherDeviceSpecsLine(device: PublicStockItem): string[] {
@@ -140,35 +85,30 @@ function getOtherDeviceSpecsLine(device: PublicStockItem): string[] {
 }
 
 export function PublicStockCard({ device, onSelect }: PublicStockCardProps) {
-  const effectivePrice = device.discount_price ?? device.listing_price
-  const formattedPrice = effectivePrice
-    ? new Intl.NumberFormat('es-ES', {
-        style: 'currency',
-        currency: 'EUR',
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0
-      }).format(effectivePrice)
-    : null
-    
-  const formattedListingPrice = device.listing_price
-    ? new Intl.NumberFormat('es-ES', {
-        style: 'currency',
-        currency: 'EUR',
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0
-      }).format(device.listing_price)
-    : null
-
-  const conditionLabel = CONDITION_LABELS[device.condition]
+  const formattedPrice = formatPrice(getEffectivePrice(device))
+  const formattedListingPrice = formatPrice(device.listing_price)
+  const conditionLabel = getConditionLabel(device.condition)
   const isNew = device.condition === 'sealed'
   const hasWarranty = getActiveWarrantyExpiry(device.warranty_until) !== null
   const displayTitle = getDeviceTitle(device)
-  const productTypeLabel = device.category === 'other' ? getOtherProductTypeLabel(device.custom_product_type) : null
+  const productTypeLabel = getProductTypeLabel(device)
 
   return (
-    <button
-      type="button"
-      onClick={onSelect}
+    // A link that crawlers and new tabs can follow. A normal click still opens the detail over the catalogue.
+    <Link
+      href={getDevicePath(device.id)}
+      prefetch={false}
+      onClick={event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        onSelect()
+      }}
+      onKeyDown={event => {
+        // The card was a button: the space bar keeps opening it.
+        if (event.key !== ' ') return
+        event.preventDefault()
+        onSelect()
+      }}
       className="kevphones-stock-card"
       aria-label={`Ver detalles de ${displayTitle}`}
     >
@@ -203,16 +143,7 @@ export function PublicStockCard({ device, onSelect }: PublicStockCardProps) {
           {productTypeLabel && (
             <><span className="kevphones-stock-card__type">{productTypeLabel}</span>{' · '}</>
           )}
-          {(device.category === 'other'
-            ? getOtherDeviceSpecsLine(device)
-            : device.category === 'apple_watch'
-            ? [device.size, device.connectivity, device.case_material]
-            : device.category === 'airpods'
-            ? [device.case_type, device.color]
-            : device.category === 'ipad'
-            ? [device.storage, device.connectivity, device.color]
-            : [device.storage, device.color]
-          ).filter(Boolean).join(' · ')}
+          {(device.category === 'other' ? getOtherDeviceSpecsLine(device) : getIdentitySpecs(device)).join(' · ')}
         </p>
 
         <div className="kevphones-stock-card__facts">
@@ -238,6 +169,6 @@ export function PublicStockCard({ device, onSelect }: PublicStockCardProps) {
           )}
         </div>
       </div>
-    </button>
+    </Link>
   )
 }

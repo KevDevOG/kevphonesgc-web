@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
 
+// Public photos that the image optimizer may resize: only those two buckets of this project.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: supabaseUrl
+      ? ['device-images', 'model-images'].map(
+          (bucket) => new URL(`/storage/v1/object/public/${bucket}/**`, supabaseUrl),
+        )
+      : [],
+  },
   async headers() {
     return [
       {

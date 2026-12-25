@@ -35,14 +35,29 @@ export const PUBLIC_PAGES = {
   },
 } as const
 
-export type PublicPage = (typeof PUBLIC_PAGES)[keyof typeof PUBLIC_PAGES]
+export type PublicPage = {
+  path: string
+  title: string
+  description: string
+  /** Title and image of the social previews, when they are not the general ones. */
+  social?: { title: string; image: string | null }
+}
 
 /** Title, description, canonical and social previews of a page, always in step with each other. */
-export function buildPublicMetadata({ path, title, description }: PublicPage): Metadata {
-  const socialTitle = `${title} | ${SITE_NAME}`
+export function buildPublicMetadata({ path, title, description, social }: PublicPage): Metadata {
+  const fullTitle = `${title} | ${SITE_NAME}`
+  const socialTitle = social?.title ?? fullTitle
+  const image = social?.image
+    ? { url: social.image, alt: title }
+    : {
+        url: '/opengraph-image',
+        width: 1200,
+        height: 630,
+        alt: 'KevPhonesGC - Compra y vende iPhone en Gran Canaria',
+      }
 
   return {
-    title: { absolute: socialTitle },
+    title: { absolute: fullTitle },
     description,
     alternates: { canonical: path },
     openGraph: {
@@ -52,25 +67,18 @@ export function buildPublicMetadata({ path, title, description }: PublicPage): M
       siteName: SITE_NAME,
       title: socialTitle,
       description,
-      images: [
-        {
-          url: '/opengraph-image',
-          width: 1200,
-          height: 630,
-          alt: 'KevPhonesGC - Compra y vende iPhone en Gran Canaria',
-        },
-      ],
+      images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title: socialTitle,
       description,
-      images: ['/opengraph-image'],
+      images: [image.url],
     },
   }
 }
 
-const ORGANIZATION_ID = `${SITE_URL}/#organization`
+export const ORGANIZATION_ID = `${SITE_URL}/#organization`
 
 /** JSON for a <script> tag: "<" is escaped so that no value can close it. */
 export function serializeJsonLd(data: object): string {

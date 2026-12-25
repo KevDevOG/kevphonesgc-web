@@ -975,7 +975,7 @@ body {
   font-weight: 500;
 }
 
-.kevphones-device-detail h2 {
+.kevphones-device-detail :is(h1, h2) {
   font-size: clamp(26px, 7vw, 32px);
   font-weight: 650;
   line-height: 1.15;
@@ -1089,7 +1089,7 @@ body {
 
 .kevphones-device-detail .kevphones-device-detail__actions {
   display: grid;
-  grid-template-columns: minmax(96px, 0.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 0.35fr) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   padding: 12px max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
@@ -1099,7 +1099,7 @@ body {
 
 .kevphones-device-detail .kevphones-device-detail__action-price {
   display: flex;
-  min-width: 0;
+  min-width: 96px;
   flex-direction: column;
   gap: 2px;
   overflow-wrap: anywhere;
@@ -1204,6 +1204,99 @@ body {
 
   .kevphones-device-detail .kevphones-device-detail__action-price strong {
     font-size: 30px;
+  }
+}
+
+/* Share action, under the trade-in link of the detail. */
+.kevphones-device-detail .kevphones-device-detail__share {
+  margin-bottom: 16px;
+}
+
+.kevphones-device-detail .kevphones-device-detail__share button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--color-purple-400);
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kevphones-device-detail .kevphones-device-detail__share svg {
+  width: 20px;
+  height: 20px;
+}
+
+.kevphones-device-detail .kevphones-device-detail__share p {
+  color: #a1a1aa;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.kevphones-device-detail .kevphones-device-detail__share span {
+  color: #f5f3f8;
+  user-select: all;
+}
+
+/* Own page of a device: the same detail in the flow of the page, with price and contact at hand. */
+.kevphones-device-page .kevphones-public-bottom {
+  display: none;
+}
+
+.kevphones-device-detail.kevphones-device-detail--page {
+  position: static;
+  z-index: auto;
+  display: block;
+  max-width: 1080px;
+  height: auto;
+  margin-inline: auto;
+  padding: 0;
+  overflow: visible;
+  background: none;
+}
+
+.kevphones-device-detail--page .kevphones-device-detail__stage {
+  position: relative;
+  height: min(100vw, 62vh);
+  padding: 0;
+}
+
+.kevphones-device-detail--page .kevphones-device-detail__actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+}
+
+@media (hover: hover) {
+  .kevphones-device-detail .kevphones-device-detail__share button:hover {
+    background: #101014;
+  }
+}
+
+@media (min-width: 768px) {
+  .kevphones-device-detail.kevphones-device-detail--page {
+    margin-bottom: 48px;
+    border: 1px solid #34303c;
+    border-radius: 20px;
+  }
+
+  .kevphones-device-detail--page .kevphones-device-detail__stage {
+    height: clamp(360px, 60vh, 560px);
+  }
+
+  .kevphones-device-detail--page .kevphones-device-detail__gallery {
+    padding-top: 0;
+    border-top-left-radius: 20px;
+  }
+
+  .kevphones-device-detail--page .kevphones-device-detail__actions {
+    border-radius: 0 0 20px 20px;
   }
 }
 

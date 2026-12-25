@@ -4,40 +4,7 @@ import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { PublicStockCard } from './PublicStockCard'
 import { PublicDeviceDetailModal } from './PublicDeviceDetailModal'
-
-export type PublicStockItem = {
-  id: string
-  model_id: string
-  storage: string | null
-  color: string | null
-  size: string | null
-  connectivity: string | null
-  chip: string | null
-  memory: string | null
-  case_type: string | null
-  case_material: string | null
-  battery_health: number | null
-  battery_cycles: number | null
-  condition: string
-  has_box: boolean
-  has_cable: boolean
-  has_invoice: boolean
-  original_parts: boolean
-  fully_functional: boolean
-  warranty_until: string | null
-  listing_price: number | null
-  discount_price: number | null
-  created_at: string
-  model_name: string
-  brand: string
-  category: string
-  supports_battery_health: boolean
-  supports_cycles: boolean
-  catalog_image_url: string | null
-  real_images: { id: string, url: string, position: number }[]
-  custom_product_type?: string | null
-  custom_specs?: Record<string, any> | string | null
-}
+import type { PublicStockItem } from '@/lib/catalog/public-device'
 
 // Deep link used by external catalogues (e.g. Meta/WhatsApp): /stock?producto=<device id>
 const DEEP_LINK_PARAM = 'producto'
