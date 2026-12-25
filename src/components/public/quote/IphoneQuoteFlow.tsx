@@ -350,7 +350,7 @@ export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevi
   return (
     <div className="kevphones-quote-flow" data-step={step}>
       <header className="kevphones-quote__entry">
-        <h1>Valora tu iPhone</h1>
+        <h1>Valora tu iPhone online</h1>
         <p>Responde unas preguntas para obtener una valoración orientativa.</p>
         <div className="kevphones-quote__progress-row">
           <span>Paso {step} de 7</span>

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { buildBreadcrumbJsonLd, buildPublicMetadata, PUBLIC_PAGES, serializeJsonLd } from '@/lib/seo/public-seo'
 import Link from 'next/link'
 import { PublicHeader } from '@/components/public/PublicHeader'
 import { PublicFooter } from '@/components/public/footer/PublicFooter'
@@ -8,35 +9,13 @@ import { getPublicStockData } from '@/components/public/stock/get-public-stock'
 
 export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = {
-  title: 'iPhone disponibles en Gran Canaria | KevPhonesGC',
-  description: 'Consulta los iPhone disponibles actualmente en KevPhonesGC. Encuentra iPhone en stock para compra en Gran Canaria.',
-  alternates: {
-    canonical: '/stock/iphone',
-  },
-  openGraph: {
-    type: 'website',
-    locale: 'es_ES',
-    url: 'https://kevphones.es/stock/iphone',
-    siteName: 'KevPhonesGC',
-    title: 'iPhone disponibles en Gran Canaria | KevPhonesGC',
-    description: 'Consulta los iPhone disponibles actualmente en KevPhonesGC. Encuentra iPhone en stock para compra en Gran Canaria.',
-    images: [
-      {
-        url: '/opengraph-image',
-        width: 1200,
-        height: 630,
-        alt: 'KevPhonesGC - Compra y vende iPhone en Gran Canaria',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'iPhone disponibles en Gran Canaria | KevPhonesGC',
-    description: 'Consulta los iPhone disponibles actualmente en KevPhonesGC. Encuentra iPhone en stock para compra en Gran Canaria.',
-    images: ['/opengraph-image'],
-  },
-}
+export const metadata: Metadata = buildPublicMetadata(PUBLIC_PAGES.stockIphone)
+
+const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+  { name: 'Inicio', path: PUBLIC_PAGES.home.path },
+  { name: 'Stock', path: PUBLIC_PAGES.stock.path },
+  { name: 'iPhone', path: PUBLIC_PAGES.stockIphone.path },
+])
 
 export default async function StockIPhonePage() {
   const {
@@ -52,9 +31,10 @@ export default async function StockIPhonePage() {
 
   return (
     <div className="kevphones-stock-page flex flex-col min-h-screen bg-black">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }} />
       <PublicHeader />
       <main className="flex-1 w-full bg-[#050506]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 md:pt-12 pb-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 md:pt-12">
           <nav aria-label="Navegación de vuelta" className="mb-4">
             <Link 
               href="/stock" 
@@ -70,8 +50,17 @@ export default async function StockIPhonePage() {
             iPhone disponibles en Gran Canaria
           </h1>
           <p className="text-base sm:text-lg text-zinc-400 max-w-2xl">
-            Consulta los iPhone disponibles actualmente en KevPhonesGC y encuentra el modelo que buscas en Gran Canaria.
+            Compara precio, batería y estado de cada iPhone. Puedes entregar el tuyo como parte de pago.
           </p>
+          <Link
+            href="/cotizar"
+            className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-purple-400 hover:text-purple-300 transition-colors"
+          >
+            Valorar mi iPhone
+            <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </Link>
         </div>
 
         <PublicStockSection 

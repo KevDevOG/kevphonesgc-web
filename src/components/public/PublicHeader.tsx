@@ -9,6 +9,7 @@ export function PublicHeader() {
 
   const isHome = pathname === '/'
   const isStock = pathname === '/stock'
+  const inStock = isStock || pathname === '/stock/iphone'
   const isVender = pathname === '/vender'
   const isCotizar = pathname === '/cotizar'
 
@@ -36,7 +37,7 @@ export function PublicHeader() {
           </Link>
 
           <nav aria-label="Navegación principal" className="hidden md:flex items-center gap-1">
-            <Link href="/stock" aria-current={isStock ? 'page' : undefined} className={`${baseClass} ${isStock ? activeClass : inactiveClass}`}>
+            <Link href="/stock" aria-current={isStock ? 'page' : undefined} className={`${baseClass} ${inStock ? activeClass : inactiveClass}`}>
               Stock
             </Link>
             <Link href="/vender" aria-current={isVender ? 'page' : undefined} className={`${baseClass} ${isVender ? activeClass : inactiveClass}`}>
@@ -62,7 +63,7 @@ export function PublicHeader() {
           </svg>
           <span className="text-sm font-medium">Inicio</span>
         </Link>
-        <Link href="/stock" aria-current={isStock ? 'page' : undefined} className={`flex min-h-14 flex-col justify-center items-center rounded-lg px-1 py-2 transition-colors ${isStock ? mobileActiveText : mobileInactiveText}`}>
+        <Link href="/stock" aria-current={isStock ? 'page' : undefined} className={`flex min-h-14 flex-col justify-center items-center rounded-lg px-1 py-2 transition-colors ${inStock ? mobileActiveText : mobileInactiveText}`}>
           <svg aria-hidden="true" className="w-5 h-5 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
           </svg>

@@ -453,8 +453,8 @@ export function SellDeviceForm({ models, variants }: SellDeviceFormProps) {
   return (
     <div className="kevphones-sell" data-continuation={isPrefilled}>
       <header className="kevphones-sell__entry">
-        <h1>Vende tu dispositivo</h1>
-        <p>{isPrefilled ? 'Ya tienes tu valoración orientativa. Revisa los datos, añade tus fotos y envía la solicitud.' : 'Envíanos los datos y fotos de tu dispositivo para solicitar una revisión.'}</p>
+        <h1>Vende tu iPhone en Gran Canaria</h1>
+        <p>{isPrefilled ? 'Ya tienes tu valoración orientativa. Revisa los datos, añade tus fotos y envía la solicitud.' : 'Envíanos los datos y las fotos para solicitar una propuesta de compra.'}</p>
         <div className="kevphones-sell__progress-row">
           <span>Paso {step} de 8</span>
           <progress className="kevphones-sell__progress" max={8} value={step} aria-label={`Paso ${step} de 8`} />

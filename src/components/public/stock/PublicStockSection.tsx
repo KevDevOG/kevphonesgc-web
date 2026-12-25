@@ -230,10 +230,10 @@ export function PublicStockSection({ devices, whatsappPhone, contactEnabled, loc
                   </Link>
                 )}
                 <Link href="/cotizar" className="inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg bg-purple-600 hover:bg-purple-700 text-white transition-colors">
-                  Cotizar mi iPhone
+                  Valorar mi iPhone
                 </Link>
                 <Link href="/vender" className="inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg border border-zinc-700 hover:border-zinc-500 text-zinc-300 hover:text-white transition-colors">
-                  Vender mi dispositivo
+                  Vender mi iPhone
                 </Link>
               </div>
             </div>

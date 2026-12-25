@@ -5,37 +5,10 @@ import { completeOrNull, loadActiveModels, loadActiveVariants } from '@/lib/cata
 import IphoneQuoteFlow from '@/components/public/quote/IphoneQuoteFlow'
 import { PublicHeader } from '@/components/public/PublicHeader'
 import type { Metadata } from 'next'
+import { buildPublicMetadata, PUBLIC_PAGES } from '@/lib/seo/public-seo'
 import Link from 'next/link'
 
-export const metadata: Metadata = {
-  title: 'Valora tu iPhone en Gran Canaria',
-  description: 'Obtén una valoración orientativa de tu iPhone en Gran Canaria. Consulta el valor estimado y continúa con tu solicitud de venta en KevPhonesGC.',
-  alternates: {
-    canonical: '/cotizar'
-  },
-  openGraph: {
-    type: 'website',
-    locale: 'es_ES',
-    url: 'https://kevphones.es/cotizar',
-    siteName: 'KevPhonesGC',
-    title: 'Valora tu iPhone en Gran Canaria | KevPhonesGC',
-    description: 'Obtén una valoración orientativa de tu iPhone en Gran Canaria. Consulta el valor estimado y continúa con tu solicitud de venta en KevPhonesGC.',
-    images: [
-      {
-        url: '/opengraph-image',
-        width: 1200,
-        height: 630,
-        alt: 'KevPhonesGC - Compra y vende iPhone en Gran Canaria'
-      }
-    ]
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Valora tu iPhone en Gran Canaria | KevPhonesGC',
-    description: 'Obtén una valoración orientativa de tu iPhone en Gran Canaria. Consulta el valor estimado y continúa con tu solicitud de venta en KevPhonesGC.',
-    images: ['/opengraph-image']
-  }
-}
+export const metadata: Metadata = buildPublicMetadata(PUBLIC_PAGES.quote)
 
 export const dynamic = 'force-dynamic'
 
@@ -68,16 +41,16 @@ export default async function CotizarPage({
           <PublicHeader />
           <main className="kevphones-quote-page__unavailable flex-1 px-4 flex flex-col items-center justify-center">
             <div className="text-center max-w-md">
-              <h2 className="text-xl text-white font-medium mb-4">Dispositivo no disponible</h2>
+              <h1 className="text-xl text-white font-medium mb-4">Dispositivo no disponible</h1>
               <p className="text-zinc-400 mb-8">
                 Este dispositivo ya no está disponible para parte de pago.
               </p>
-              <a 
-                href="/#stock"
+              <Link
+                href="/stock"
                 className="inline-block bg-purple-600 hover:bg-purple-700 text-white font-medium py-3 px-6 rounded-xl transition-colors"
               >
                 Ver stock disponible
-              </a>
+              </Link>
             </div>
           </main>
         </div>
@@ -160,16 +133,20 @@ export default async function CotizarPage({
             whatsappPhone={whatsappPhone}
           />
         </div>
-        <aside className="max-w-2xl mx-auto px-4 py-8 text-center text-xs text-zinc-500 space-y-2">
+        <aside className="max-w-2xl mx-auto px-4 py-8 text-center text-sm text-zinc-400 space-y-2">
           <p>
-            Valoración orientativa para comprar y vender iPhone en Gran Canaria. El precio final se confirma tras la revisión física del dispositivo.
+            Valoración orientativa de iPhone, con revisión en mano en Gran Canaria. El precio final se confirma tras la revisión física del dispositivo.
           </p>
           <p>
             ¿Prefieres enviar fotos directamente? Puedes iniciar una{' '}
             <Link href="/vender" className="text-purple-400 hover:underline">
               solicitud de venta
             </Link>
-            .
+            , o ver los{' '}
+            <Link href="/stock/iphone" className="text-purple-400 hover:underline">
+              iPhone disponibles
+            </Link>
+            {' '}si buscas otro.
           </p>
         </aside>
       </main>

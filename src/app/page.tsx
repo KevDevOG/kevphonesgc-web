@@ -7,14 +7,11 @@ import { PublicFaqSection } from '@/components/public/faq/PublicFaqSection'
 import { PublicFooter } from '@/components/public/footer/PublicFooter'
 import { PublicHeader } from '@/components/public/PublicHeader'
 import type { Metadata } from 'next'
+import { buildProfilesJsonLd, buildPublicMetadata, PUBLIC_PAGES, serializeJsonLd } from '@/lib/seo/public-seo'
 import Image from 'next/image'
 import Link from 'next/link'
 
-export const metadata: Metadata = {
-  alternates: {
-    canonical: '/',
-  },
-}
+export const metadata: Metadata = buildPublicMetadata(PUBLIC_PAGES.home)
 
 export default async function Home() {
   const supabase = await createClient()
@@ -40,9 +37,13 @@ export default async function Home() {
     tiktokUrl,
     wallapopUrl,
   } = stockData
+  const profilesJsonLd = buildProfilesJsonLd([instagramUrl, tiktokUrl, wallapopUrl])
 
   return (
     <div className="kevphones-home flex flex-col min-h-screen bg-black pb-20 md:pb-0">
+      {profilesJsonLd && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(profilesJsonLd) }} />
+      )}
       <PublicHeader />
 
       <main className="flex-1 w-full bg-[#050506] overflow-hidden relative">
@@ -55,13 +56,13 @@ export default async function Home() {
               <h1 id="home-title" className="kevphones-hero__headline">
                 Compra y vende <span>iPhone en Gran Canaria</span>
               </h1>
-              <p className="kevphones-hero__support">Stock disponible de iPhone revisados, compra con trato directo en Gran Canaria y valoración orientativa para vender tu móvil.</p>
+              <p className="kevphones-hero__support">iPhone revisados, con trato directo y entrega en mano. ¿Quieres vender el tuyo? Consulta online su valoración orientativa.</p>
               <div className="kevphones-hero__actions">
                 <a href="#stock" className="kevphones-hero__primary">
                   Ver stock
                 </a>
                 <Link href="/cotizar" className="kevphones-hero__secondary">
-                  Cotizar el mío
+                  Valorar mi iPhone
                 </Link>
               </div>
               <Link href="/vender" className="kevphones-hero__sell">
@@ -128,12 +129,12 @@ export default async function Home() {
         <section className="kevphones-conversion" aria-labelledby="conversion-title">
           <div className="kevphones-lower-section kevphones-conversion__inner">
             <div>
-              <h2 id="conversion-title" className="kevphones-lower-title">Cotiza o vende tu iPhone</h2>
-              <p>Recibe una valoración orientativa online o envía tu solicitud para vender tu iPhone u otros dispositivos en Gran Canaria.</p>
+              <h2 id="conversion-title" className="kevphones-lower-title">Valora o vende tu iPhone</h2>
+              <p>Recibe una valoración orientativa online o envía directamente tu solicitud para vender tu iPhone en Gran Canaria.</p>
             </div>
             <div className="kevphones-conversion__actions">
-              <Link href="/cotizar" className="kevphones-conversion__primary">Cotizar mi iPhone</Link>
-              <Link href="/vender" className="kevphones-conversion__secondary">Vender mi dispositivo</Link>
+              <Link href="/cotizar" className="kevphones-conversion__primary">Valorar mi iPhone</Link>
+              <Link href="/vender" className="kevphones-conversion__secondary">Vender mi iPhone</Link>
             </div>
           </div>
         </section>

@@ -9,7 +9,7 @@ const faqItems = [
   },
   {
     question: "¿Dónde realizáis las entregas?",
-    answer: "Trabajamos en Canarias, coordinando entregas y revisiones en mano principalmente en Gran Canaria. También podemos valorar envíos o entregas en otras islas según la operación."
+    answer: "Trabajamos en Gran Canaria con entrega en mano. También podemos valorar envíos o entregas en otras islas según la operación."
   },
   {
     question: "¿Cómo funciona la tasación de mi iPhone?",

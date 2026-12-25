@@ -38,8 +38,9 @@ export function PublicFooter({
           <nav aria-label="Enlaces del pie de página" className="kevphones-footer__navigation">
             <h3>Enlaces</h3>
             <ul>
-              <li><a href="/#stock">Ver stock</a></li>
-              <li><Link href="/cotizar">Cotizar mi iPhone</Link></li>
+              <li><Link href="/stock">Ver todo el stock</Link></li>
+              <li><Link href="/stock/iphone">iPhone disponibles</Link></li>
+              <li><Link href="/cotizar">Valorar mi iPhone</Link></li>
               <li><Link href="/vender">Vender mi iPhone</Link></li>
             </ul>
           </nav>
