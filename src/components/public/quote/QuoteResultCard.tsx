@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import QuoteWhatsAppLink from './QuoteWhatsAppLink'
 
 type QuoteResultProps = {
   result: {
@@ -13,11 +14,12 @@ type QuoteResultProps = {
   }
   quoteMode?: 'sell' | 'trade_in'
   deviceSummary?: ReactNode
+  whatsappHref?: string | null
   onReset: () => void
   onContinue: () => void
 }
 
-export default function QuoteResultCard({ result, quoteMode = 'sell', onReset, onContinue, deviceSummary }: QuoteResultProps) {
+export default function QuoteResultCard({ result, quoteMode = 'sell', onReset, onContinue, deviceSummary, whatsappHref }: QuoteResultProps) {
   const isTradeIn = quoteMode === 'trade_in'
   
   return (
@@ -79,6 +81,7 @@ export default function QuoteResultCard({ result, quoteMode = 'sell', onReset, o
         <button type="button" onClick={onContinue} className="kevphones-valuation-result__primary">
           {isTradeIn ? 'Solicitar revisión' : 'Continuar con mi solicitud'}
         </button>
+        {whatsappHref && <QuoteWhatsAppLink href={whatsappHref} source={isTradeIn ? 'quote_trade_in' : 'quote_sell'} />}
         <button type="button" onClick={onReset} className="kevphones-valuation-result__secondary">
           Hacer otra tasación
         </button>

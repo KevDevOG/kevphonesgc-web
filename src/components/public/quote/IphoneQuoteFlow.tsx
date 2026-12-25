@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { submitPublicIphoneQuote } from '@/actions/public-quote'
 import QuoteResultCard from './QuoteResultCard'
+import QuoteWhatsAppLink from './QuoteWhatsAppLink'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { trackQuoteStarted, trackQuoteCompleted } from '@/lib/analytics/events'
+import { buildWhatsAppLink } from '@/lib/sale-requests/whatsapp'
+import { buildQuoteWhatsAppMessage, CONDITION_LABELS } from '@/lib/quotes/whatsapp-message'
 
 type ModelData = {
   id: string
@@ -28,9 +31,11 @@ type Props = {
   models: ModelData[]
   quoteMode?: 'sell' | 'trade_in'
   targetDevice?: TargetDeviceData | null
+  /** Business number, or null when public contact is disabled. */
+  whatsappPhone?: string | null
 }
 
-export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevice = null }: Props) {
+export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevice = null, whatsappPhone = null }: Props) {
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7>(1)
   
   // Step 1: Modelo
@@ -308,6 +313,23 @@ export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevi
     
     router.push('/vender')
   }
+
+  // Null without a valid business number: the form is then the only way to continue
+  const whatsappHref = whatsappPhone && selectedModel && (quoteResult || manualReview)
+    ? buildWhatsAppLink(whatsappPhone, buildQuoteWhatsAppMessage({
+        quoteMode,
+        modelName: selectedModel.name,
+        storage,
+        condition: deviceCondition,
+        sealedPurchaseType,
+        batteryHealth: selectedModel.supports_battery_health && batteryTouched ? batteryHealth : null,
+        targetDevice,
+        result: manualReview ? null : quoteResult,
+        originalParts,
+        fullyFunctional,
+        blocked: isBlocked
+      }))
+    : null
 
   // -- UTILS --
   
@@ -740,6 +762,7 @@ export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevi
                         >
                           Enviar solicitud
                         </button>
+                        {whatsappHref && <QuoteWhatsAppLink href={whatsappHref} source="quote_manual_review" />}
                         <button
                           onClick={resetFlow}
                           className="block w-full bg-[#050506] hover:bg-[#111114] border border-[#1F1F24] text-zinc-300 font-medium py-4 px-6 rounded-xl transition-colors"
@@ -756,11 +779,12 @@ export default function IphoneQuoteFlow({ models, quoteMode = 'sell', targetDevi
                         result={quoteResult}
                         deviceSummary={<>
                           <h3>{selectedModel?.name}</h3>
-                          <p>{[storage, color, ({ sealed: 'Precintado', like_new: 'Como nuevo', good: 'Buen estado', marked: 'Con marcas' } as Record<string, string>)[deviceCondition]].filter(Boolean).join(' · ')}</p>
+                          <p>{[storage, color, CONDITION_LABELS[deviceCondition]].filter(Boolean).join(' · ')}</p>
                           {deviceCondition !== 'sealed' && selectedModel?.supports_battery_health && batteryTouched && <p>Batería {batteryHealth}%</p>}
                           <p>{[hasBox ? 'Con caja' : null, hasCable ? 'Con cable' : null, hasInvoice ? 'Con factura' : null].filter(Boolean).join(' · ')}</p>
                         </>}
                         quoteMode={quoteMode}
+                        whatsappHref={whatsappHref}
                         onReset={resetFlow}
                         onContinue={handleContinueToVender}
                       />

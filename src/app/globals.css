@@ -2422,7 +2422,7 @@ body {
   color: #ffffff;
   font-weight: 600;
 }
-.kevphones-quote-page .kevphones-valuation-result__actions .kevphones-valuation-result__secondary {
+.kevphones-quote-page .kevphones-valuation-result__actions button.kevphones-valuation-result__secondary {
   border: 1px solid transparent;
   background: transparent;
   color: #a1a1aa;
@@ -2432,13 +2432,41 @@ body {
 }
 @media (hover: hover) {
   .kevphones-quote-page .kevphones-valuation-result__actions .kevphones-valuation-result__primary:hover { background: var(--color-purple-500); }
-  .kevphones-quote-page .kevphones-valuation-result__actions .kevphones-valuation-result__secondary:hover { background: transparent; color: #ffffff; }
+  .kevphones-quote-page .kevphones-valuation-result__actions button.kevphones-valuation-result__secondary:hover { background: transparent; color: #ffffff; }
 }
 @media (min-width: 640px) {
   .kevphones-quote-page .kevphones-valuation-result .kevphones-valuation-result__summary { grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 20px; }
   .kevphones-quote-page .kevphones-valuation-result__summary h3,
   .kevphones-quote-page .kevphones-valuation-result__summary p:first-of-type { grid-column: 1 / -1; }
   .kevphones-quote-page .kevphones-valuation-result .kevphones-valuation-result__actions { grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); }
+}
+
+/* WhatsApp alternative after a quote: secondary to the request form. */
+.kevphones-quote-page .kevphones-quote-flow a.kevphones-quote__whatsapp {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
+  border: 1px solid var(--color-purple-500);
+  border-radius: 10px;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+.kevphones-quote-page .kevphones-quote-flow p.kevphones-quote__whatsapp-note {
+  color: #a1a1aa;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+@media (hover: hover) {
+  .kevphones-quote-page .kevphones-quote-flow a.kevphones-quote__whatsapp:hover { background: rgb(168 85 247 / 0.12); }
+}
+@media (min-width: 640px) {
+  .kevphones-quote-page .kevphones-valuation-result__actions :is(.kevphones-quote__whatsapp-note, .kevphones-quote__whatsapp ~ .kevphones-valuation-result__secondary) { grid-column: 1 / -1; }
 }
 
 /* Complete sell-flow polish: no changes to state or validation. */

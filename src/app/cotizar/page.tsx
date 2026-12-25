@@ -92,10 +92,19 @@ export default async function CotizarPage({
   }
 
   // --- 2. IPHONE DATA LOADING ---
-  const { data: basePrices, error: basePricesError } = await adminSupabase
-    .from('iphone_quote_base_prices')
-    .select('model_id, storage')
-    .eq('active', true)
+  const [{ data: basePrices, error: basePricesError }, { data: settings }] = await Promise.all([
+    adminSupabase
+      .from('iphone_quote_base_prices')
+      .select('model_id, storage')
+      .eq('active', true),
+    // Same public contact settings as the stock pages. Without them, the quote works as usual.
+    publicSupabase
+      .from('business_settings')
+      .select('whatsapp_phone, contact_enabled')
+      .eq('singleton', true)
+      .maybeSingle()
+  ])
+  const whatsappPhone = settings?.contact_enabled === true ? settings.whatsapp_phone : null
 
   let iphoneModels: any[] = []
   
@@ -167,6 +176,7 @@ export default async function CotizarPage({
             models={iphoneModels} 
             quoteMode={mode}
             targetDevice={targetDevice}
+            whatsappPhone={whatsappPhone}
           />
         </div>
         <aside className="max-w-2xl mx-auto px-4 py-8 text-center text-xs text-zinc-500 space-y-2">

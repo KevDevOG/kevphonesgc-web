@@ -23,11 +23,15 @@ export function trackProductView(properties: { model: string; category?: string 
   })
 }
 
+/** Outcome of the quote from which the visitor opens WhatsApp. */
+export type QuoteWhatsappSource = 'quote_sell' | 'quote_trade_in' | 'quote_manual_review'
+
 /**
- * 2. whatsapp_click: Fires on public WhatsApp CTA clicks.
- * Safe property: source ('product' | 'footer' | etc.)
+ * 2. whatsapp_click: Fires on public WhatsApp CTA clicks. It only means that the link was opened,
+ * not that a message, a request or a purchase exists.
+ * Safe property: source ('product' | 'footer' | QuoteWhatsappSource)
  */
-export function trackWhatsappClick(source: string) {
+export function trackWhatsappClick(source: 'product' | 'footer' | QuoteWhatsappSource) {
   safeTrack('whatsapp_click', {
     source: source.slice(0, 30)
   })
