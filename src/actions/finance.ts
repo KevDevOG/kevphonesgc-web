@@ -2,8 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { loadCashRows, loadOpeningBalance, logReadError } from '@/lib/finance/load-finance-data'
-import { getCashBreakdown, isSameAmount, type CashBreakdown } from '@/lib/finance/results'
+import type { CashBreakdown } from '@/lib/finance/results'
 
 export async function updateFinancialSettings(formData: FormData) {
   const supabase = await createClient()
@@ -43,9 +42,21 @@ export async function updateFinancialSettings(formData: FormData) {
   return { success: true }
 }
 
+const AMOUNT = /^\d+(\.\d{1,2})?$/
+/** Limit of cash_reconciliations.actual_cash: numeric(12,2). */
+const MAX_CASH = 9_999_999_999.99
+
+type ReconciliationResult =
+  | { status: 'registered'; repeated: boolean }
+  | { status: 'changed'; breakdown: CashBreakdown; reconciliations: number }
+
 /**
- * Saves a cash count. `expected_cash` is the calculated cash the administrator was looking at: if it
- * is no longer the current one nothing is saved, and the new figures go back to be confirmed.
+ * Saves a cash count. Calculating the cash, comparing it with the one on screen and saving the count
+ * and its adjustment happen in one transaction inside reconcile_cash (migration 071).
+ *
+ * `attempt_id` identifies the attempt: sending it again returns the original result. If the cash or
+ * the number of counts is not the one on screen nothing is saved, and the current figures go back to
+ * be confirmed.
  */
 export async function registerReconciliation(formData: FormData) {
   const supabase = await createClient()
@@ -55,61 +66,68 @@ export async function registerReconciliation(formData: FormData) {
     return { error: 'No autorizado' }
   }
 
-  const actualCashStr = formData.get('actual_cash') as string
+  const actualCash = (formData.get('actual_cash') as string || '').trim()
   const reconciliationDate = formData.get('reconciliation_date') as string
   const note = (formData.get('note') as string || '').trim()
 
-  if (!actualCashStr || !reconciliationDate) {
+  if (!actualCash || !reconciliationDate) {
     return { error: 'Faltan campos obligatorios.' }
   }
 
-  const actualCash = parseFloat(actualCashStr)
-  if (isNaN(actualCash) || actualCash < 0) {
-    return { error: 'El efectivo real debe ser un número válido mayor o igual a 0.' }
+  if (!AMOUNT.test(actualCash) || Number(actualCash) > MAX_CASH) {
+    return { error: 'El efectivo real debe ser un importe válido, mayor o igual a 0 y con dos decimales como máximo.' }
   }
 
-  // A page opened before this check existed does not send it
+  // A page opened with an earlier version does not send them
+  const attemptId = formData.get('attempt_id') as string
   const seenCash = parseFloat(formData.get('expected_cash') as string)
-  if (!Number.isFinite(seenCash)) {
+  const seenReconciliations = formData.get('seen_reconciliations') as string | null
+  if (!attemptId || !Number.isFinite(seenCash) || seenReconciliations === null) {
     return { error: 'Esta página está desactualizada. No se ha registrado la conciliación. Recarga la página y vuelve a intentarlo.' }
   }
 
-  // The difference is saved as a capital adjustment, so it is never calculated with an incomplete read
-  let breakdown: CashBreakdown
-  try {
-    const [opening, rows] = await Promise.all([loadOpeningBalance(supabase), loadCashRows(supabase)])
-    if (!opening) {
-      return { error: 'La configuración financiera no está inicializada.' }
-    }
-    breakdown = getCashBreakdown(opening, rows)
-  } catch (error) {
-    logReadError('finanzas', error)
-    return { error: 'No se ha podido calcular el efectivo con todos los datos. No se ha registrado la conciliación. Inténtalo de nuevo.' }
-  }
-
-  if (!isSameAmount(breakdown.expectedCash, seenCash)) {
-    return { changed: breakdown }
-  }
-
-  // A sale, purchase or expense saved from here on is not in this count: the reads above and this
-  // write are not one transaction
-  const { error } = await supabase.rpc('reconcile_cash', {
-    p_expected_cash: breakdown.expectedCash,
+  const { data, error } = await supabase.rpc('reconcile_cash', {
+    p_attempt_id: attemptId,
+    p_seen_cash: seenCash,
+    // Empty when the page could not read the counts: the database asks for confirmation
+    p_seen_reconciliations: seenReconciliations === '' ? null : Number(seenReconciliations),
     p_actual_cash: actualCash,
     p_reconciliation_date: reconciliationDate,
     p_note: note || null
   })
 
   if (error) {
-    // Without a database code the answer was lost, and the count may have been saved
-    return { error: error.code
-      ? 'No se pudo registrar la conciliación. Inténtalo de nuevo.'
-      : 'Se ha perdido la conexión y no se sabe si la conciliación se ha registrado. Recarga la página y revisa el historial antes de repetirla.' }
+    console.error('[finanzas] reconcile_cash failed', { code: error.code || null })
+    // Without a code, or with a connection one, the answer was lost and the count may have been saved
+    if (!error.code || /^(08|57P|PGRST00)/.test(error.code)) {
+      return { error: 'Se ha perdido la conexión y no se sabe si la conciliación se ha registrado. Vuelve a registrarla sin cambiar los datos: si ya se guardó, no se duplicará.' }
+    }
+    switch (error.message) {
+      case 'cash_busy':
+        return { error: 'Se está guardando otra operación. No se ha registrado la conciliación. Vuelve a intentarlo en unos segundos.' }
+      case 'cash_date_invalid':
+        return { error: 'Solo se puede registrar con la fecha de hoy, que ya se ha actualizado. No se ha registrado la conciliación. Revísala y vuelve a registrarla.', today: error.details ?? undefined }
+      case 'cash_not_configured':
+        return { error: 'La configuración financiera no está inicializada.' }
+      case 'cash_opening_invalid':
+        return { error: 'La fecha de inicio de la configuración financiera no es válida. No se ha registrado la conciliación. Corrige la fecha de inicio y vuelve a intentarlo.' }
+      case 'cash_before_opening':
+        return { error: `La fecha de inicio de la configuración financiera es posterior a hoy${error.details ? ` (${error.details.split('-').reverse().join('/')})` : ''}. No se ha registrado la conciliación. Corrige la fecha de inicio o espera a ese día.` }
+      case 'cash_amount_invalid':
+        return { error: 'El importe o la diferencia no son válidos. No se ha registrado la conciliación.' }
+      default:
+        return { error: 'No se pudo registrar la conciliación. Inténtalo de nuevo.' }
+    }
+  }
+
+  const result = data as ReconciliationResult
+  if (result.status === 'changed') {
+    return { changed: { breakdown: result.breakdown, reconciliations: result.reconciliations } }
   }
 
   revalidatePath('/admin/finanzas')
   revalidatePath('/admin/movimientos')
   revalidatePath('/admin')
   
-  return { success: true }
+  return { success: true, repeated: result.repeated }
 }
