@@ -2,6 +2,11 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getCanaryDay } from '@/lib/devices/reservation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
+import { getBuckets, getCommercialPeriod, STATISTICS_PERIODS, type StatisticsPeriod } from '@/lib/statistics/commercial-period'
+import { compareModels, getCommercialSummary, getEvolution, getQuoteDemand, getWantedDemand, RANKING_SIZE, type ModelDemand } from '@/lib/statistics/commercial'
+import { loadCommercialData, type CommercialData } from '@/lib/statistics/load-commercial-data'
+import { formatDay } from '@/lib/finance/format'
+import type { CommercialStatisticsData } from '@/components/admin/statistics/CommercialStatistics'
 import { StatisticsOverview, type StatisticsMetric, type MonthlyStatistics, type SellingModel, type MarginModel, type StatisticsOperations } from '@/components/admin/statistics/StatisticsOverview'
 
 export const metadata = { title: 'Estadísticas - KevPhonesGC Admin' }
@@ -14,7 +19,6 @@ type Stock = { id: string; purchase_price: unknown; listing_price: unknown; disc
 
 type DevicePurchase = { id: string; purchase_price: unknown; purchased_at: string | null }
 type HistoricalPurchase = { id: string; purchase_price: unknown; purchase_date: string | null }
-type RequestStatus = { id: string; status: string }
 
 // Continue until an empty page, even when the API caps responses below our requested size.
 async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
@@ -160,13 +164,14 @@ function aggregateModels(sales: Sale[]) {
   const topMarginModels: MarginModel[] = [...models.values()].filter(row => row.marginUnits > 0)
     .map(row => ({ id: row.id, name: row.name, units: row.marginUnits, grossMargin: row.grossMargin, averageMargin: row.grossMargin / row.marginUnits }))
     .sort((a, b) => b.grossMargin - a.grossMargin || b.units - a.units || a.name.localeCompare(b.name, 'es')).slice(0, 5)
-  return { topSellingModels, topMarginModels, identified, validMargins }
+  const soldModels = [...models.values()].map(row => ({ id: row.id, name: row.name, units: row.units, averageMargin: row.marginUnits ? row.grossMargin / row.marginUnits : null }))
+  return { topSellingModels, topMarginModels, soldModels, identified, validMargins }
 }
 
 function aggregateOperations(
   purchases: DevicePurchase[] | null, historicalPurchases: HistoricalPurchase[] | null,
   monthlySales: MonthlyStatistics[], salesAvailable: boolean,
-  expenses: Expense[] | null, requests: RequestStatus[] | null, start: Date | null, end: Date
+  expenses: Expense[] | null, start: Date | null, end: Date
 ): StatisticsOperations {
   const purchaseMonths = new Map<string, { total: number; valid: number; rows: number }>()
   let purchaseRows = 0, validPurchases = 0
@@ -223,16 +228,42 @@ function aggregateOperations(
     percentage: group.valid && expenses !== null && validExpenses === expenses.length && expenseTotal > 0 ? group.amount / expenseTotal * 100 : null
   })).sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || a.name.localeCompare(b.name, 'es'))
 
-  const statusLabels: Record<string, string> = { new: 'Nuevas', in_progress: 'En proceso', purchased: 'Compradas', discarded: 'Descartadas' }
-  const statusCounts = new Map(Object.keys(statusLabels).map(key => [key, 0]))
-  for (const request of requests || []) statusCounts.set(request.status, (statusCounts.get(request.status) || 0) + 1)
-  const requestStatusBreakdown = [...statusCounts].map(([key, count]) => ({ key, label: statusLabels[key] || 'Estado sin etiqueta', count }))
-
   return {
     purchaseSalesSeries, comparisonEmpty, comparisonNotes,
     expenseCategoryBreakdown, expenseCount: expenses === null ? null : expenses.length,
-    expenseNote: expenses !== null && validExpenses !== expenses.length ? `${validExpenses} de ${expenses.length} gastos tienen importe válido. No se calculan porcentajes con un total incompleto.` : null,
-    requestStatusBreakdown, requestTotal: requests === null ? null : requests.length
+    expenseNote: expenses !== null && validExpenses !== expenses.length ? `${validExpenses} de ${expenses.length} gastos tienen importe válido. No se calculan porcentajes con un total incompleto.` : null
+  }
+}
+
+/** Ready to show: only totals and model names leave the server, never the rows. */
+function getCommercialStatistics(
+  data: CommercialData, period: StatisticsPeriod, today: string, now: number,
+  sold: ReturnType<typeof aggregateModels>['soldModels'] | null
+): CommercialStatisticsData {
+  const { rows, firsts, models, unidentifiedPurchases } = data
+  const range = getCommercialPeriod(period, today, now)
+  const names = new Map([...(sold ?? []), ...(models ?? [])].map(model => [model.id, model.name]))
+  const nameOf = (id: string) => names.get(id) ?? 'Modelo no disponible'
+  const withName = (demand: ModelDemand[] | null) => demand && models && demand.slice(0, RANKING_SIZE).map(row => ({ ...row, name: nameOf(row.modelId) }))
+
+  const demand = getQuoteDemand(rows, firsts, range, 'model')
+  const wanted = getWantedDemand(rows.wanted, range, models)
+  const known = Object.values(firsts).filter(first => first !== null)
+  const startDay = range.startDay ?? (known.length ? getCanaryDay(new Date(Math.min(...known))) : null)
+  const sources = [['Las tasaciones', firsts.quotes], ['Las solicitudes de venta', firsts.requests], ['Las búsquedas de compradores', firsts.wanted]] as const
+  return {
+    periodLabel: range.label,
+    previousLabel: range.previous?.label ?? null,
+    summary: getCommercialSummary(rows, firsts, range),
+    unidentifiedPurchases,
+    coverageNotes: sources.flatMap(([name, first]) => first !== null && (range.from === null || first > range.from)
+      ? [`${name} tienen registros desde el ${formatDay(getCanaryDay(new Date(first)))}.`] : []),
+    evolution: startDay ? getEvolution(rows, firsts, getBuckets(period, startDay, today, now)) : [],
+    models: withName(demand),
+    configurations: withName(getQuoteDemand(rows, firsts, range, 'configuration')),
+    comparison: compareModels(demand, sold, wanted).map(row => ({ ...row, name: nameOf(row.modelId) })),
+    salesAvailable: sold !== null,
+    wanted: wanted && wanted.slice(0, 5)
   }
 }
 
@@ -242,16 +273,21 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
   if (!user.user || user.user.id !== '76320352-4c29-42ad-a105-345e0b5928dd') redirect('/admin/login')
 
   const requested = (await searchParams).period
-  const period = typeof requested === 'string' && ['1', '3', '6', '12', 'all'].includes(requested) ? requested : '1'
+  const period = STATISTICS_PERIODS.find(value => value === requested) ?? '1'
   // Noon of the current day in the Canary Islands, so the month is the same as in Inicio
-  const now = new Date(`${getCanaryDay()}T12:00:00`)
-  // Rolling groups of whole calendar months.
-  const start = period === 'all' ? null : new Date(now.getFullYear(), now.getMonth() - Number(period) + 1, 1)
+  const current = new Date()
+  const instant = current.getTime()
+  const today = getCanaryDay(current)
+  const now = new Date(`${today}T12:00:00`)
+  const commercialPeriod = getCommercialPeriod(period, today, instant)
+  const isDays = period === '30'
+  // Rolling groups of whole calendar months, except the last 30 days.
+  const start = period === 'all' ? null : isDays ? new Date(`${commercialPeriod.startDay}T12:00:00`) : new Date(now.getFullYear(), now.getMonth() - Number(period) + 1, 1)
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-  const startKey = start ? dateKey(start) : null
-  const endKey = dateKey(end)
+  const startKey = isDays ? commercialPeriod.startDay : start ? dateKey(start) : null
+  const endKey = isDays ? new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : dateKey(end)
   const month = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' })
-  const periodLabel = !start ? 'Todo el histórico registrado' : period === '1' ? month.format(now) : `${month.format(start)} – ${month.format(now)}`
+  const periodLabel = !start || isDays ? commercialPeriod.label : period === '1' ? month.format(now) : `${month.format(start)} – ${month.format(now)}`
 
   const results = await Promise.allSettled([
     readAll<Sale>((from, to) => {
@@ -281,15 +317,11 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
       if (startKey) query = query.gte('purchase_date', startKey).lt('purchase_date', endKey)
       return query
     }),
-    readAll<RequestStatus>((from, to) => {
-      let query = supabase.from('sale_requests').select('id, status').order('id').range(from, to)
-      if (startKey) query = query.gte('created_at', startKey).lt('created_at', endKey)
-      return query
-    })
+    loadCommercialData(supabase, commercialPeriod)
   ])
-  const [salesResult, historyResult, expenseResult, stockResult, purchasesResult, historicalPurchasesResult, requestsResult] = results
+  const [salesResult, historyResult, expenseResult, stockResult, purchasesResult, historicalPurchasesResult, commercialResult] = results
   results.forEach((result, index) => {
-    if (result.status === 'rejected') console.error(`Statistics source unavailable: ${['sales', 'historical_sales', 'expenses', 'stock', 'device_purchases', 'historical_purchases', 'sale_requests'][index]}`, result.reason)
+    if (result.status === 'rejected') console.error(`Statistics source unavailable: ${['sales', 'historical_sales', 'expenses', 'stock', 'device_purchases', 'historical_purchases', 'commercial'][index]}`, result.reason)
   })
 
   const periodMetrics: StatisticsMetric[] = []
@@ -406,14 +438,27 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
   }) && (historicalSales || []).every(sale => calendarDay(sale.sale_date) !== null)
   const operations = aggregateOperations(
     purchasesResult.status === 'fulfilled' ? purchasesResult.value : null, historicalPurchases,
-    evolution.series, comparisonSalesAvailable, periodExpenses,
-    requestsResult.status === 'fulfilled' ? requestsResult.value : null, start, end
+    evolution.series, comparisonSalesAvailable, periodExpenses, start, end
+  )
+
+  // The 30 days start inside a month: its column only includes the days since then
+  if (isDays && !startKey!.endsWith('-01')) {
+    const partial = (month: { key: string; label: string } | undefined) => {
+      if (month?.key === dateKey(start!)) month.label = `${month.label} (desde el ${Number(startKey!.slice(8))})`
+    }
+    partial(evolution.series[0])
+    partial(operations.purchaseSalesSeries[0])
+  }
+  const commercial = getCommercialStatistics(
+    commercialResult.status === 'fulfilled' ? commercialResult.value
+      : { rows: { quotes: null, requests: null, wanted: null }, firsts: { quotes: null, requests: null, wanted: null }, models: null, unidentifiedPurchases: null },
+    period, today, instant, currentSales && rankings.soldModels
   )
 
   return <AdminPageShell><StatisticsOverview period={period} periodLabel={periodLabel} periodMetrics={periodMetrics} periodNotes={periodNotes} stockMetrics={stockMetrics} stockNotes={stockNotes}
     monthlySeries={evolution.series} evolutionNote={evolution.undated ? `${evolution.undated} registros sin fecha válida impiden completar los indicadores mensuales afectados.` : undefined}
     topSellingModels={rankings.topSellingModels} topMarginModels={rankings.topMarginModels} rankingCoverage={rankingCoverage}
     marginCoverage={currentSales === null ? 'No está disponible la cobertura de márgenes.' : `${rankings.validMargins} de ${rankings.identified} ventas identificadas con margen bruto conocido.`} rankingsAvailable={currentSales !== null}
-    operations={operations}
+    operations={operations} commercial={commercial}
   /></AdminPageShell>
 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { CommercialStatistics, type CommercialStatisticsData } from './CommercialStatistics'
 
 export type StatisticsMetric = {
   label: string
@@ -24,8 +25,6 @@ export type StatisticsOperations = {
   expenseCategoryBreakdown: { key: string; name: string; amount: number | null; percentage: number | null }[]
   expenseCount: number | null
   expenseNote: string | null
-  requestStatusBreakdown: { key: string; label: string; count: number }[]
-  requestTotal: number | null
 }
 
 type Props = {
@@ -43,10 +42,12 @@ type Props = {
   marginCoverage: string
   rankingsAvailable: boolean
   operations: StatisticsOperations
+  commercial: CommercialStatisticsData
 }
 
 const periods = [
   { value: '1', label: 'Este mes' },
+  { value: '30', label: '30 días' },
   { value: '3', label: '3 meses' },
   { value: '6', label: '6 meses' },
   { value: '12', label: '12 meses' },
@@ -180,30 +181,17 @@ function OperationsOverview({ data }: { data: StatisticsOperations }) {
           )}
           {data.expenseNote && <p className="admin-statistics__context">{data.expenseNote}</p>}
         </section>
-        <section aria-labelledby="statistics-requests-title">
-          <h3 id="statistics-requests-title">Solicitudes</h3>
-          <p className="admin-statistics__context">Solicitudes creadas en el periodo, agrupadas por estado actual.</p>
-          {data.requestTotal === null ? <p className="admin-statistics__empty">No se pudieron cargar las solicitudes del periodo.</p> : (
-            <>
-              <dl className="admin-statistics__request-counts">
-                <div className="admin-statistics__request-total"><dt>Total solicitudes</dt><dd>{integers.format(data.requestTotal)}</dd></div>
-                {data.requestStatusBreakdown.map(status => <div key={status.key} data-status={status.key}><dt>{status.label}</dt><dd>{integers.format(status.count)}</dd></div>)}
-              </dl>
-              {data.requestTotal === 0 && <p className="admin-statistics__context">Sin solicitudes creadas en este periodo.</p>}
-            </>
-          )}
-        </section>
       </div>
     </section>
   )
 }
 
-export function StatisticsOverview({ period, periodLabel, periodMetrics, periodNotes, stockMetrics, stockNotes, monthlySeries, evolutionNote, topSellingModels, topMarginModels, rankingCoverage, marginCoverage, rankingsAvailable, operations }: Props) {
+export function StatisticsOverview({ period, periodLabel, periodMetrics, periodNotes, stockMetrics, stockNotes, monthlySeries, evolutionNote, topSellingModels, topMarginModels, rankingCoverage, marginCoverage, rankingsAvailable, operations, commercial }: Props) {
   return (
     <div className="admin-statistics">
       <header className="admin-statistics__header">
         <h1>Estadísticas</h1>
-        <p>Ventas, resultado del periodo e inventario disponible.</p>
+        <p>Ventas, resultado del periodo, inventario disponible y conversión comercial.</p>
       </header>
 
       <nav className="admin-statistics__periods" aria-label="Periodo de estadísticas">
@@ -255,6 +243,7 @@ export function StatisticsOverview({ period, periodLabel, periodMetrics, periodN
           </section>
         </div>
       </section>
+      <CommercialStatistics key={`commercial-${period}`} data={commercial} />
       <OperationsOverview data={operations} />
     </div>
   )
