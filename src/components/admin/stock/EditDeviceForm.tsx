@@ -3,6 +3,7 @@
 import { useState, useRef, useId, useEffect } from 'react'
 import { updateDeviceAction } from '@/actions/devices'
 import { DEVICE_SAVE_UNCONFIRMED_ERROR } from '@/lib/devices/device-edit'
+import { uploadPublicImages } from '@/lib/images/upload-public-images'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -381,34 +382,9 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
         formData.set('discount_price', '')
       }
       
-      const finalImagePaths: string[] = []
-      
-      for (let i = 0; i < images.length; i++) {
-        const img = images[i]
-        if (img.isNew) {
-          const file = img.file
-          const uploadedPath = uploadedPathsRef.current.get(file)
-          if (uploadedPath) {
-            finalImagePaths.push(uploadedPath)
-            continue
-          }
-          const fileExt = file.name.split('.').pop()
-          const fileName = `${crypto.randomUUID()}.${fileExt}`
-          const storagePath = `${device.id}/${fileName}`
-          
-          const { error: uploadError } = await supabase.storage
-            .from('device-images')
-            .upload(storagePath, file)
-            
-          if (uploadError) {
-            throw new Error('Error al subir las imágenes. Inténtalo de nuevo.')
-          }
-          uploadedPathsRef.current.set(file, storagePath)
-          finalImagePaths.push(storagePath)
-        } else {
-          finalImagePaths.push(img.storage_path)
-        }
-      }
+      const uploaded = uploadedPathsRef.current
+      await uploadPublicImages(images.flatMap(img => img.isNew ? [img.file] : []), { kind: 'device', deviceId: device.id }, uploaded)
+      const finalImagePaths = images.map(img => img.isNew ? uploaded.get(img.file)! : img.storage_path)
       
       formData.set('image_paths', JSON.stringify(finalImagePaths))
       formData.set('expected_updated_at', opened.updatedAt)

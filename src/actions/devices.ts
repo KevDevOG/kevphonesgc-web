@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMacbookConfigError } from '@/lib/devices/macbook-compatibility'
 import { MODEL_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
+import { checkNewImages } from '@/lib/images/check-new-images'
 import { DEVICE_FORM_OUTDATED_ERROR, DEVICE_IMAGES_INVALID_ERROR, getDeviceEditError, getDevicePublishError, getDeviceStockError, parseImagePaths } from '@/lib/devices/device-edit'
 
 export async function createDeviceAction(prevState: any, formData: FormData) {
@@ -342,6 +343,8 @@ export async function createDeviceAction(prevState: any, formData: FormData) {
       return { error: 'Ruta de imagen inválida detectada.' }
     }
   }
+  const imageError = await checkNewImages(supabase, 'device-images', imagePaths)
+  if (imageError) return { error: imageError }
 
   const { error: deviceError } = await supabase
     .rpc('register_device', {
@@ -788,6 +791,10 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
   if (batteryCycles !== null && batteryCycles < 0) {
     return { error: 'Los ciclos de carga no pueden ser negativos.' }
   }
+
+  // Paths of other devices are left to the database function, which rejects them
+  const imageError = await checkNewImages(supabase, 'device-images', imagePaths.filter(path => path.startsWith(`${deviceId}/`)))
+  if (imageError) return { error: imageError }
 
   // Device, seller and photos are saved together, or nothing is
   const { error: deviceError } = await supabase

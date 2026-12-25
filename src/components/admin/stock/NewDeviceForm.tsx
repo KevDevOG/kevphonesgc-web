@@ -2,7 +2,7 @@
 
 import { useState, useRef, useId, useEffect, useMemo } from 'react'
 import { createDeviceAction } from '@/actions/devices'
-import { createClient } from '@/lib/supabase/client'
+import { uploadPublicImages } from '@/lib/images/upload-public-images'
 import Link from 'next/link'
 
 type Model = {
@@ -137,6 +137,8 @@ export function NewDeviceForm({ models, variants, compatibilities = [], catalogI
   const [clientSearch, setClientSearch] = useState('')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Photos uploaded by an attempt that failed before saving, to use them again
+  const draftRef = useRef<{ deviceId: string; uploaded: Map<File, string> } | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
   const filteredClients = useMemo(() => {
@@ -284,27 +286,11 @@ export function NewDeviceForm({ models, variants, compatibilities = [], catalogI
         formData.set('custom_model_name', customModelName.trim())
       }
 
-      const deviceUuid = crypto.randomUUID()
+      const draft = draftRef.current ??= { deviceId: crypto.randomUUID(), uploaded: new Map() }
+      const deviceUuid = draft.deviceId
       formData.set('device_uuid', deviceUuid)
       
-      const supabase = createClient()
-      const uploadedPaths: string[] = []
-      
-      for (let i = 0; i < imageFiles.length; i++) {
-        const file = imageFiles[i]
-        const fileExt = file.name.split('.').pop()
-        const fileName = `${crypto.randomUUID()}.${fileExt}`
-        const storagePath = `${deviceUuid}/${fileName}`
-        
-        const { error: uploadError } = await supabase.storage
-          .from('device-images')
-          .upload(storagePath, file)
-          
-        if (uploadError) {
-          throw new Error('Error al subir las imágenes. Inténtalo de nuevo.')
-        }
-        uploadedPaths.push(storagePath)
-      }
+      const uploadedPaths = await uploadPublicImages(imageFiles, { kind: 'device', deviceId: deviceUuid }, draft.uploaded)
       
       formData.set('image_paths', JSON.stringify(uploadedPaths))
       
@@ -314,6 +300,8 @@ export function NewDeviceForm({ models, variants, compatibilities = [], catalogI
       if (!formData.has('original_parts')) formData.set('original_parts', 'off')
       if (!formData.has('fully_functional')) formData.set('fully_functional', 'off')
       
+      // Never used twice: if the device is not saved, the server may have deleted these files
+      draftRef.current = null
       const result = await createDeviceAction(null, formData)
       
       if (result.error) {

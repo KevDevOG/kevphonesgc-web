@@ -5,6 +5,7 @@ import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { createClient } from '@/lib/supabase/client'
 import { upsertModelCatalogImageAction, deleteModelCatalogImageAction } from '@/actions/models'
+import { uploadPublicImages } from '@/lib/images/upload-public-images'
 import { useRouter } from 'next/navigation'
 
 type Model = {
@@ -92,20 +93,7 @@ export default function ModelManagement({ models, colorVariants, catalogImages }
     setErrorMsg(null)
 
     try {
-      const extension = file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/png' ? 'png' : 'webp'
-      const timestamp = Date.now()
-      const uniqueId = Math.random().toString(36).substring(2, 9)
-      const normalizedColor = color.toLowerCase().replace(/[^a-z0-9]/g, '-')
-      const fileName = `${modelId}/${normalizedColor}/${timestamp}-${uniqueId}.${extension}`
-
-      // Upload file
-      const { error: uploadError } = await supabase.storage
-        .from('model-images')
-        .upload(fileName, file)
-
-      if (uploadError) {
-        throw new Error('Error subiendo imagen: ' + uploadError.message)
-      }
+      const [fileName] = await uploadPublicImages([file], { kind: 'model', modelId, color })
 
       // Upsert DB
       const result = await upsertModelCatalogImageAction(modelId, color, fileName)

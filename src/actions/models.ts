@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { CURRENT_IMAGE_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
+import { checkNewImages } from '@/lib/images/check-new-images'
 
 export async function upsertModelCatalogImageAction(modelId: string, color: string, storagePath: string) {
   const supabase = await createClient()
@@ -71,6 +72,10 @@ export async function upsertModelCatalogImageAction(modelId: string, color: stri
       return { success: false, error: 'El color no es válido o no está activo para este modelo.' }
     }
   }
+
+  if (!cleanPath.startsWith(`${cleanModelId}/`)) return { success: false, error: 'Ruta de imagen inválida.' }
+  const imageError = await checkNewImages(supabase, 'model-images', [cleanPath])
+  if (imageError) return { success: false, error: imageError }
 
   // Check if mapping exists to return previous path
   const { data: existingData, error: existingError } = await supabase
