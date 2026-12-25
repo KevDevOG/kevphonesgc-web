@@ -3,14 +3,35 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
-import { AdminDashboard, type DashboardAlert } from '@/components/admin/dashboard/AdminDashboard'
+import { AdminDashboard, type Activity, type DashboardAlert, type DashboardFinance } from '@/components/admin/dashboard/AdminDashboard'
 import { getStockAge } from '@/lib/stock-age'
-import { getReservation } from '@/lib/devices/reservation'
+import { getCanaryDay, getReservation } from '@/lib/devices/reservation'
 import { getOverdueCutoff } from '@/lib/sale-requests/age'
+import { getCapitalGoal, getProfitGoal, getProfitViews } from '@/lib/finance/goals'
+import {
+  loadCapitalMovements, loadDevices, loadExpenses, loadHistoricalSales, loadOpeningBalance, loadReconciliations, loadSales, logReadError
+} from '@/lib/finance/load-finance-data'
+import { getCashBreakdown, getMonth, getMonthlyResults, getStockCapital } from '@/lib/finance/results'
+import { IncompleteReadError } from '@/lib/supabase/fetch-all-rows'
 
 export const metadata = {
   title: 'KevPhonesGC Admin - Resumen'
 }
+
+async function readCount(source: string, query: PromiseLike<{ count: number | null; error: unknown }>): Promise<number> {
+  const { count, error } = await query
+  if (error || typeof count !== 'number') throw new IncompleteReadError(source, 'count failed', error)
+  return count
+}
+
+/** Result of a read, or `undefined` if it failed (already logged). */
+function valueOf<T>(result: PromiseSettledResult<T>): T | undefined {
+  if (result.status === 'fulfilled') return result.value
+  logReadError('inicio', result.reason)
+}
+
+const nameOf = (relation: { name: string } | { name: string }[] | null | undefined) =>
+  Array.isArray(relation) ? relation[0]?.name : relation?.name
 
 export default async function AdminPage() {
   const supabase = await createClient()
@@ -20,17 +41,37 @@ export default async function AdminPage() {
     redirect('/admin/login')
   }
 
-  // 1. Fetch financial settings
-  const { data: finSettings } = await supabase
-    .from('financial_settings')
-    .select('*')
-    .eq('id', 1)
-    .single()
+  const now = new Date()
+  const today = getCanaryDay(now)
 
-  const openingCash = finSettings?.opening_cash
-  const openingDateStr = finSettings?.opening_date
-  
-  if (openingCash === undefined || openingCash === null || !openingDateStr) {
+  // Each read is complete or fails: a failed one is never treated as an empty list
+  const [
+    openingResult, salesResult, devicesResult, expensesResult, movementsResult, historyResult,
+    reconciliationsResult, wantedResult, requestsResult, overdueResult
+  ] = await Promise.allSettled([
+    loadOpeningBalance(supabase),
+    loadSales(supabase),
+    loadDevices(supabase),
+    loadExpenses(supabase),
+    loadCapitalMovements(supabase),
+    loadHistoricalSales(supabase),
+    loadReconciliations(supabase),
+    readCount('wanted_devices', supabase.from('wanted_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
+    readCount('sale_requests', supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new')),
+    readCount('sale_requests (overdue)', supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new').lt('updated_at', getOverdueCutoff(now.getTime()).toISOString()))
+  ])
+  const opening = valueOf(openingResult)
+  const sales = valueOf(salesResult)
+  const devices = valueOf(devicesResult)
+  const expenses = valueOf(expensesResult)
+  const movements = valueOf(movementsResult)
+  const history = valueOf(historyResult)
+  const reconciliations = valueOf(reconciliationsResult)
+  const pendingWantedCount = valueOf(wantedResult)
+  const pendingSaleRequestsCount = valueOf(requestsResult)
+  const overdueSaleRequestsCount = valueOf(overdueResult)
+
+  if (opening === null) {
     return (
       <AdminPageShell>
         <AdminPageHeader title="Inicio" subtitle="Resumen operativo de KevPhonesGC" />
@@ -42,174 +83,33 @@ export default async function AdminPage() {
     )
   }
 
-  const openingDate = new Date(openingDateStr).getTime()
-
-  // 2. Fetch all data
-  const [
-    { data: sales },
-    { data: devices },
-    { data: expenses },
-    { data: capitalMovements },
-    { data: historicalSales },
-    { count: pendingWantedCount },
-    { count: pendingSaleRequestsCount },
-    { count: overdueSaleRequestsCount }
-  ] = await Promise.all([
-    supabase.from('sales').select('id, device_id, final_sale_price, sold_at, created_at'),
-    supabase.from('devices').select('id, purchase_price, purchased_at, status, reserved_at, reserved_until, created_at, device_models(name)'),
-    supabase.from('expenses').select('id, category_id, amount, expense_date, created_at, expense_categories(name)'),
-    supabase.from('capital_movements').select('id, movement_type, amount, movement_date, created_at'),
-    supabase.from('historical_sales').select('id, product_name, purchase_date, purchase_price, sale_date, sale_price, gross_profit, created_at'),
-    supabase.from('wanted_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-    supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new'),
-    supabase.from('sale_requests').select('id', { count: 'exact', head: true }).eq('status', 'new').lt('updated_at', getOverdueCutoff().toISOString())
-  ])
-
-  // Parse arrays
-  const salesArr = sales || []
-  const devicesArr = devices || []
-  const expensesArr = expenses || []
-  const capArr = capitalMovements || []
-  const histSalesArr = historicalSales || []
-
-  // Device Map for easy lookup
-  const deviceMap = new Map()
-  devicesArr.forEach(d => deviceMap.set(d.id, d))
-
   // ------------------------------------------------------------------
-  // EXPECTED CASH
+  // FINANCIAL FIGURES (all of them, or none)
   // ------------------------------------------------------------------
-  let expectedCash = Number(openingCash)
-
-  // + sales_since_opening
-  const salesSinceOpening = salesArr.filter(s => new Date(s.sold_at).getTime() >= openingDate)
-  expectedCash += salesSinceOpening.reduce((sum, s) => sum + Number(s.final_sale_price), 0)
-
-  // - device_purchases_since_opening
-  const purchasesSinceOpening = devicesArr.filter(d => new Date(d.purchased_at).getTime() >= openingDate)
-  expectedCash -= purchasesSinceOpening.reduce((sum, d) => sum + Number(d.purchase_price), 0)
-
-  // - expenses_since_opening
-  const expensesSinceOpening = expensesArr.filter(e => new Date(e.expense_date).getTime() >= openingDate)
-  expectedCash -= expensesSinceOpening.reduce((sum, e) => sum + Number(e.amount), 0)
-
-  // Capital movements
-  const capSinceOpening = capArr.filter(c => new Date(c.movement_date).getTime() >= openingDate)
-  capSinceOpening.forEach(c => {
-    const amt = Number(c.amount)
-    if (c.movement_type === 'contribution' || c.movement_type === 'adjustment') {
-      expectedCash += amt
-    } else if (c.movement_type === 'withdrawal') {
-      expectedCash -= amt
+  let finance: DashboardFinance | null = null
+  if (opening && sales && devices && expenses && movements && history) {
+    try {
+      const results = getMonthlyResults({ sales, devices, expenses, history })
+      finance = {
+        month: getMonth(results, today.slice(0, 7)),
+        capital: getCapitalGoal(getCashBreakdown(opening, { sales, devices, expenses, movements }).expectedCash, getStockCapital(devices)),
+        profitGoal: getProfitGoal(results, today),
+        profitViews: getProfitViews(results, today)
+      }
+    } catch (error) {
+      logReadError('inicio', error)
     }
-  })
-
-  // ------------------------------------------------------------------
-  // STOCK CAPITAL
-  // ------------------------------------------------------------------
-  const availableStockCount = devicesArr.filter(d => d.status === 'available').length
-  const stockCapital = devicesArr
-    .filter(d => d.status === 'available')
-    .reduce((sum, d) => sum + Number(d.purchase_price), 0)
-
-  const totalCapital = expectedCash + stockCapital
-  const soldTotalCount = salesArr.length
-
-  // ------------------------------------------------------------------
-  // CURRENT MONTH
-  // ------------------------------------------------------------------
-  const now = new Date()
-  const currentYear = now.getFullYear()
-  const currentMonth = now.getMonth()
-
-  const monthsEs = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-  const monthLabel = `${monthsEs[currentMonth]} ${currentYear}`
-
-  const currentMonthSales = salesArr.filter(s => {
-    const d = new Date(s.sold_at)
-    return d.getFullYear() === currentYear && d.getMonth() === currentMonth
-  })
-  
-  const currentMonthHistSales = histSalesArr.filter(s => {
-    const d = new Date(s.sale_date)
-    return d.getFullYear() === currentYear && d.getMonth() === currentMonth
-  })
-
-  const monthlySalesRevenue = currentMonthSales.reduce((sum, s) => sum + Number(s.final_sale_price), 0) +
-                              currentMonthHistSales.reduce((sum, s) => sum + Number(s.sale_price), 0)
-                              
-  const monthlySoldCount = currentMonthSales.length + currentMonthHistSales.length
-
-  let monthlyOperationProfit = 0
-  currentMonthSales.forEach(s => {
-    const dev = deviceMap.get(s.device_id)
-    if (dev) {
-      monthlyOperationProfit += (Number(s.final_sale_price) - Number(dev.purchase_price))
-    }
-  })
-  
-  currentMonthHistSales.forEach(s => {
-    monthlyOperationProfit += Number(s.gross_profit)
-  })
-
-  const currentMonthExpenses = expensesArr.filter(e => {
-    const d = new Date(e.expense_date)
-    return d.getFullYear() === currentYear && d.getMonth() === currentMonth
-  })
-  const monthlyExpenses = currentMonthExpenses.reduce((sum, e) => sum + Number(e.amount), 0)
-
-  const monthlyFinalProfit = monthlyOperationProfit - monthlyExpenses
-
-  // ------------------------------------------------------------------
-  // PROFIT EVOLUTION (Last 6 months)
-  // ------------------------------------------------------------------
-  const profitEvolution = []
-  for (let i = 5; i >= 0; i--) {
-    let d = new Date(currentYear, currentMonth - i, 1)
-    let y = d.getFullYear()
-    let m = d.getMonth()
-    
-    let mSales = salesArr.filter(s => {
-      const sd = new Date(s.sold_at)
-      return sd.getFullYear() === y && sd.getMonth() === m
-    })
-    
-    let mHistSales = histSalesArr.filter(s => {
-      const sd = new Date(s.sale_date)
-      return sd.getFullYear() === y && sd.getMonth() === m
-    })
-    
-    let mOpProfit = 0
-    mSales.forEach(s => {
-      const dev = deviceMap.get(s.device_id)
-      if (dev) mOpProfit += (Number(s.final_sale_price) - Number(dev.purchase_price))
-    })
-    
-    mHistSales.forEach(s => {
-      mOpProfit += Number(s.gross_profit)
-    })
-    
-    let mExps = expensesArr.filter(e => {
-      const ed = new Date(e.expense_date)
-      return ed.getFullYear() === y && ed.getMonth() === m
-    })
-    let mExpsTotal = mExps.reduce((sum, e) => sum + Number(e.amount), 0)
-    
-    profitEvolution.push({
-      label: monthsEs[m].substring(0, 3), // Jul, Ago, Sep...
-      profit: mOpProfit - mExpsTotal,
-      isCurrent: i === 0
-    })
   }
 
   // ------------------------------------------------------------------
   // RECENT ACTIVITY (6 most recent)
   // ------------------------------------------------------------------
-  let allActivities: any[] = []
+  const allActivities: Activity[] = []
 
-  salesArr.forEach(s => {
-    const dev = deviceMap.get(s.device_id)
-    const devName = Array.isArray((dev as any)?.device_models) ? (dev as any)?.device_models[0]?.name : (dev as any)?.device_models?.name
+  const deviceById = new Map((devices ?? []).map(device => [device.id, device]))
+
+  ;(sales ?? []).forEach(s => {
+    const devName = nameOf(deviceById.get(s.device_id)?.device_models)
     allActivities.push({
       type: 'sale',
       dateStr: s.sold_at, // Use business date for sorting conceptually, or created_at
@@ -220,8 +120,8 @@ export default async function AdminPage() {
     })
   })
 
-  devicesArr.forEach(d => {
-    const devName = Array.isArray((d as any).device_models) ? (d as any).device_models[0]?.name : (d as any).device_models?.name
+  ;(devices ?? []).forEach(d => {
+    const devName = nameOf(d.device_models)
     allActivities.push({
       type: 'purchase',
       dateStr: d.purchased_at,
@@ -232,8 +132,8 @@ export default async function AdminPage() {
     })
   })
 
-  expensesArr.forEach(e => {
-    const catName = Array.isArray((e as any).expense_categories) ? (e as any).expense_categories[0]?.name : (e as any).expense_categories?.name
+  ;(expenses ?? []).forEach(e => {
+    const catName = nameOf(e.expense_categories)
     allActivities.push({
       type: 'expense',
       dateStr: e.expense_date,
@@ -244,7 +144,7 @@ export default async function AdminPage() {
     })
   })
 
-  capArr.forEach(c => {
+  ;(movements ?? []).forEach(c => {
     let title = 'Movimiento'
     let sign = '+'
     if (c.movement_type === 'contribution') { title = 'Aportación: Capital' }
@@ -267,12 +167,13 @@ export default async function AdminPage() {
 
   // Sort by real creation/registration time for an accurate activity feed
   allActivities.sort((a, b) => b.timestamp - a.timestamp)
-  const recentActivities = allActivities.slice(0, 6)
+  // A list without one of its sources would hide movements
+  const recentActivities = sales && devices && expenses && movements ? allActivities.slice(0, 6) : null
 
   // ------------------------------------------------------------------
   // OPERATIONAL ALERTS
   // ------------------------------------------------------------------
-  const availableDevices = devicesArr.filter(d => d.status === 'available')
+  const availableDevices = (devices ?? []).filter(d => d.status === 'available')
   let slowStockCount = 0
   let staleStockCount = 0
 
@@ -287,6 +188,11 @@ export default async function AdminPage() {
   })
 
   const alerts: DashboardAlert[] = []
+  const uncheckedAlerts = [
+    ...(devices ? [] : ['stock', 'reservas']),
+    ...(pendingSaleRequestsCount === undefined || overdueSaleRequestsCount === undefined ? ['solicitudes de venta'] : []),
+    ...(pendingWantedCount === undefined ? ['búsquedas de clientes'] : [])
+  ]
 
   if (staleStockCount > 0) {
     alerts.push({
@@ -333,7 +239,7 @@ export default async function AdminPage() {
     })
   }
 
-  const reservations = availableDevices.map(d => getReservation(d)).filter(reservation => reservation !== null)
+  const reservations = availableDevices.map(d => getReservation(d, now)).filter(reservation => reservation !== null)
   if (reservations.length > 0) {
     const expiredCount = reservations.filter(reservation => reservation.expired).length
     alerts.push({
@@ -364,23 +270,14 @@ export default async function AdminPage() {
   }
 
   return (
-    <>
-      <AdminDashboard 
-        expectedCash={expectedCash}
-        stockCapital={stockCapital}
-        totalCapital={totalCapital}
-        monthLabel={monthLabel}
-        monthlySalesRevenue={monthlySalesRevenue}
-        monthlySoldCount={monthlySoldCount}
-        monthlyOperationProfit={monthlyOperationProfit}
-        monthlyExpenses={monthlyExpenses}
-        monthlyFinalProfit={monthlyFinalProfit}
-        availableStockCount={availableStockCount}
-        reservedCount={reservations.length}
-        profitEvolution={profitEvolution}
-        recentActivities={recentActivities}
-        alerts={alerts}
-      />
-    </>
+    <AdminDashboard
+      today={today}
+      stock={devices ? { available: availableDevices.length, reserved: reservations.length } : null}
+      finance={finance}
+      lastReconciliation={reconciliations === undefined ? undefined : reconciliations[0] ?? null}
+      recentActivities={recentActivities}
+      alerts={alerts}
+      uncheckedAlerts={uncheckedAlerts}
+    />
   )
 }

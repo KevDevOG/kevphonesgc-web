@@ -1,8 +1,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { FinancePage } from '@/components/admin/finance/FinancePage'
-import { getExpectedCashBreakdown } from '@/actions/finance'
+import { FinanceUnavailable } from '@/components/admin/finance/FinanceUnavailable'
+import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
+import { getCanaryDay } from '@/lib/devices/reservation'
+import { loadCashRows, loadOpeningBalance, loadReconciliations, logReadError } from '@/lib/finance/load-finance-data'
+import { getCashBreakdown } from '@/lib/finance/results'
 
 export const metadata = {
   title: 'Finanzas - Admin KevPhonesGC'
@@ -16,31 +20,35 @@ export default async function AdminFinancePage() {
     redirect('/admin/login')
   }
 
-  const reconciliationsPromise = supabase
-    .from('cash_reconciliations')
-    .select('*')
-    .order('reconciliation_date', { ascending: false })
-    .order('created_at', { ascending: false })
-
-  const { data: settingsRow } = await supabase
-    .from('financial_settings')
-    .select('*')
-    .eq('id', 1)
-    .single()
-
-  const settings = settingsRow || { opening_cash: null, opening_date: null }
-
-  const [breakdown, { data: reconciliations }] = await Promise.all([
-    getExpectedCashBreakdown(settings),
-    reconciliationsPromise
+  const [cashResult, reconciliationsResult] = await Promise.allSettled([
+    Promise.all([loadOpeningBalance(supabase), loadCashRows(supabase)]),
+    loadReconciliations(supabase)
   ])
+  for (const result of [cashResult, reconciliationsResult]) {
+    if (result.status === 'rejected') logReadError('finanzas', result.reason)
+  }
+
+  // Without the opening balance the page would ask to configure it again, over the real one
+  if (cashResult.status === 'rejected') {
+    return (
+      <AdminPageShell>
+        <div className="admin-finance">
+          <AdminPageHeader title="Finanzas" subtitle="Controla el efectivo y concilia el saldo del negocio." />
+          <FinanceUnavailable retryHref="/admin/finanzas" />
+        </div>
+      </AdminPageShell>
+    )
+  }
+
+  const [opening, rows] = cashResult.value
 
   return (
     <AdminPageShell>
-      <FinancePage 
-        settings={settings as any} 
-        breakdown={breakdown}
-        reconciliations={reconciliations || []}
+      <FinancePage
+        settings={opening ?? { opening_cash: null, opening_date: null }}
+        breakdown={opening && getCashBreakdown(opening, rows)}
+        reconciliations={reconciliationsResult.status === 'fulfilled' ? reconciliationsResult.value : null}
+        today={getCanaryDay()}
       />
     </AdminPageShell>
   )

@@ -2648,14 +2648,9 @@ body {
 .admin-shell .admin-dashboard__alerts { display: grid; gap: 8px; }
 .admin-shell .admin-dashboard__alerts a { display: flex; flex-wrap: wrap; min-height: 44px; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px; border-left: 2px solid var(--admin-accent); background: #101014; font-size: 14px; line-height: 1.5; }
 .admin-shell .admin-dashboard__alerts a span:last-child { color: var(--admin-accent-text); text-decoration: underline; text-underline-offset: 3px; }
-.admin-shell .admin-dashboard__finance { padding-block: 16px; border-block: 1px solid #1f1f24; }
-.admin-shell .admin-dashboard__finance dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-top: 12px; }
-.admin-shell .admin-dashboard__finance dt { color: #a1a1aa; font-size: 14px; line-height: 1.4; }
-.admin-shell .admin-dashboard__finance dd { margin-top: 4px; color: #f5f3f8; font-size: 18px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .admin-shell .admin-dashboard__lower { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
 .admin-shell .admin-dashboard__panel { min-width: 0; padding: 16px; border: 1px solid #1f1f24; border-radius: 10px; background: #0b0b0e; }
 .admin-shell .admin-dashboard__context { margin-top: 6px; color: #a1a1aa; font-size: 14px; line-height: 1.5; }
-.admin-shell .admin-dashboard__chart { display: block; width: 100%; height: 120px; margin-block: 16px; }
 .admin-shell .admin-dashboard__chart-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .admin-shell .admin-dashboard__chart-values > div { min-width: 0; padding-top: 8px; border-top: 1px solid #1f1f24; }
 .admin-shell .admin-dashboard__chart-values dt { color: #a1a1aa; font-size: 14px; }
@@ -2677,10 +2672,8 @@ body {
 }
 @media (min-width:1024px) {
   .admin-shell .admin-dashboard__kpis { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
-  .admin-shell .admin-dashboard__finance dl { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .admin-shell .admin-dashboard__actions { grid-template-columns: repeat(5,minmax(0,1fr)); }
   .admin-shell .admin-dashboard__lower { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .admin-shell .admin-dashboard__chart { height: 150px; }
 }
 
 /* Dashboard hierarchy and signed financial semantics only. */
@@ -2695,15 +2688,75 @@ body {
 .admin-shell .admin-dashboard__kpis .admin-dashboard__kpi-capital h3 { color: var(--admin-accent-text); }
 .admin-shell .admin-dashboard__kpis > [data-tone='positive'] { border-top-color: var(--color-emerald-400); }
 .admin-shell .admin-dashboard__kpis > [data-tone='negative'] { border-top-color: var(--color-red-400); }
-.admin-shell .admin-dashboard__finance .admin-dashboard__liquidity { padding-left: 10px; border-left: 2px solid #34303c; }
-.admin-shell .admin-dashboard__finance .admin-dashboard__liquidity dt { color: #f5f3f8; font-weight: 500; }
-.admin-shell .admin-dashboard__finance .admin-dashboard__liquidity dd { font-size: 22px; font-weight: 650; line-height: 1.2; }
-.admin-shell .admin-dashboard__finance .admin-dashboard__liquidity[data-tone='positive'] { border-left-color: var(--color-emerald-400); }
-.admin-shell .admin-dashboard__finance .admin-dashboard__liquidity[data-tone='negative'] { border-left-color: var(--color-red-400); }
 .admin-shell .admin-dashboard :is(strong,dd)[data-tone='positive'] { color: var(--color-emerald-400); }
 .admin-shell .admin-dashboard :is(strong,dd)[data-tone='negative'] { color: var(--color-red-400); }
 .admin-shell .admin-dashboard :is(strong,dd)[data-tone='neutral'] { color: #d4d4d8; }
 .admin-shell .admin-dashboard__kpis p { font-variant-numeric: tabular-nums; }
+
+/* Goals, profit chart and incomplete financial data. */
+.admin-shell .admin-dashboard__kpi-parts { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.admin-shell .admin-goals { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; margin-top: 12px; }
+.admin-shell .admin-goals__card { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 16px; border: 1px solid #1f1f24; border-radius: 10px; background: #0b0b0e; }
+.admin-shell .admin-goals__card--main { border-color: #34303c; background: #101014; }
+.admin-shell .admin-goals__card header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.admin-shell .admin-goals__card h3 { color: #f5f3f8; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.admin-shell .admin-goals__status { display: inline-flex; align-items: center; gap: 4px; color: #d4d4d8; font-size: 14px; font-weight: 500; line-height: 1.4; }
+.admin-shell .admin-goals__status .material-symbols-outlined { font-size: 18px; }
+.admin-shell .admin-goals__status:is([data-status='on_track'],[data-status='reached']) { color: var(--color-emerald-400); }
+.admin-shell .admin-goals__status[data-status='behind'] { color: var(--color-amber-400); }
+.admin-shell .admin-goals__amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; color: #a1a1aa; font-size: 14px; line-height: 1.4; }
+.admin-shell .admin-goals__amount strong { color: #fff; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.admin-shell .admin-goals__card--main .admin-goals__amount strong { font-size: clamp(28px,7vw,36px); }
+.admin-shell .admin-goals__bar { position: relative; height: 10px; border-radius: 5px; background: color-mix(in srgb,var(--admin-accent) 28%,#0b0b0e); }
+.admin-shell .admin-goals__bar span { display: block; height: 100%; border-radius: 5px; background: #a970ff; }
+.admin-shell .admin-goals__bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #f5f3f8; box-shadow: 0 0 0 2px #101014; }
+.admin-shell .admin-goals__facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 12px 16px; }
+.admin-shell .admin-goals__facts dt { color: #a1a1aa; font-size: 14px; line-height: 1.4; }
+.admin-shell .admin-goals__facts dd { margin-top: 2px; color: #f5f3f8; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.admin-shell :is(.admin-goals__note,.admin-cash-count) { color: #a1a1aa; font-size: 14px; line-height: 1.5; }
+.admin-shell .admin-goals__quarters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; list-style: none; }
+.admin-shell .admin-goals__quarters li { min-width: 0; padding-top: 8px; border-top: 2px solid #34303c; color: #a1a1aa; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.admin-shell .admin-goals__quarters li[data-state='current'] { border-top-color: #a970ff; }
+.admin-shell .admin-goals__quarters li[data-state='complete'] { border-top-color: #a1a1aa; }
+.admin-shell .admin-goals__quarters li > p:first-child { color: #f5f3f8; font-weight: 600; }
+.admin-shell .admin-goals__quarters li > p:first-child span { color: #a1a1aa; font-weight: 400; }
+.admin-shell .admin-goals__quarters li div { margin-top: 4px; }
+.admin-shell .admin-goals__quarters li div > * { display: block; overflow-wrap: anywhere; }
+.admin-shell .admin-goals__quarters strong { color: #f5f3f8; font-weight: 600; }
+.admin-shell .admin-profit-chart__views { display: flex; gap: 4px; }
+.admin-shell .admin-profit-chart__views button { min-height: 44px; padding-inline: 12px; border-radius: 8px; color: #a1a1aa; font-size: 14px; }
+.admin-shell .admin-profit-chart__views button[aria-pressed='true'] { background: color-mix(in srgb,var(--admin-accent) 20%,transparent); color: var(--admin-accent-text); font-weight: 600; }
+.admin-shell .admin-profit-chart__views button:focus-visible { outline: 2px solid var(--admin-accent-text); outline-offset: 2px; }
+.admin-shell .admin-profit-chart { display: flex; margin-top: 16px; }
+.admin-shell .admin-profit-chart__column { flex: 1 1 0; min-width: 0; }
+.admin-shell .admin-profit-chart__plot { position: relative; height: 140px; }
+.admin-shell .admin-profit-chart__plot > span { position: absolute; left: 0; right: 0; }
+.admin-shell .admin-profit-chart__zero { height: 1px; background: #52525b; }
+.admin-shell .admin-profit-chart__plot > .admin-profit-chart__bar { left: 50%; right: auto; width: min(24px,64%); min-height: 2px; transform: translateX(-50%); border-radius: 4px 4px 0 0; background: #a970ff; }
+.admin-shell .admin-profit-chart__bar[data-negative='true'] { border-radius: 0 0 4px 4px; background: var(--color-red-400); }
+.admin-shell .admin-profit-chart__bar[data-state='current'],
+.admin-shell .admin-profit-chart__legend [data-mark='current']::before { -webkit-mask: repeating-linear-gradient(135deg,#000 0 4px,rgb(0 0 0 / .35) 4px 7px); mask: repeating-linear-gradient(135deg,#000 0 4px,rgb(0 0 0 / .35) 4px 7px); }
+.admin-shell .admin-profit-chart__reference { height: 0; border-top: 1.5px dashed #d4d4d8; }
+.admin-shell .admin-profit-chart__label { display: block; margin-top: 6px; color: #a1a1aa; font-size: 12px; line-height: 1.4; text-align: center; }
+.admin-shell .admin-profit-chart__column[data-active='true'] .admin-profit-chart__label { color: #fff; }
+.admin-shell .admin-profit-chart__legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-block: 12px 16px; color: #a1a1aa; font-size: 14px; line-height: 1.4; list-style: none; }
+.admin-shell .admin-profit-chart__legend li { display: flex; align-items: center; gap: 6px; }
+.admin-shell .admin-profit-chart__legend li::before { content: ''; width: 12px; height: 12px; border-radius: 3px; background: #a970ff; }
+.admin-shell .admin-profit-chart__legend [data-mark='reference']::before { width: 18px; height: 0; border-top: 1.5px dashed #d4d4d8; border-radius: 0; background: none; }
+.admin-shell .admin-dashboard__chart-values [data-active='true'] { border-top-color: #f5f3f8; }
+.admin-shell .admin-dashboard__unchecked { margin-top: 12px; padding: 12px; border-left: 2px solid var(--color-red-400); background: #101014; color: #f5f3f8; font-size: 14px; line-height: 1.5; }
+.admin-shell .admin-dashboard__unchecked a { display: inline-flex; min-height: 24px; align-items: center; color: var(--admin-accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.admin-shell .admin-finance-unavailable { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid color-mix(in srgb,var(--color-red-400) 40%,#0b0b0e); border-radius: 10px; background: #101014; }
+.admin-shell .admin-finance-unavailable h2 { color: #f5f3f8; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.admin-shell .admin-finance-unavailable p { margin-top: 4px; color: #d4d4d8; font-size: 14px; line-height: 1.5; }
+.admin-shell .admin-finance-unavailable a { display: inline-flex; min-height: 44px; align-items: center; padding-inline: 16px; border-radius: 8px; background: var(--admin-accent); color: #fff; font-size: 14px; font-weight: 600; }
+.admin-shell .admin-finance-unavailable a:focus-visible { outline: 2px solid var(--admin-accent-text); outline-offset: 2px; }
+@media (min-width:640px) {
+  .admin-shell .admin-goals__quarters { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (min-width:1024px) {
+  .admin-shell .admin-goals { grid-template-columns: minmax(0,1.8fr) minmax(0,1fr); }
+}
 
 /* Admin stock list only. Existing inventory action dialogs retain their behavior. */
 .admin-shell .admin-stock { display: grid; gap: 16px; min-width: 0; }

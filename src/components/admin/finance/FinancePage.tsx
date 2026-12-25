@@ -3,37 +3,24 @@
 import React, { useState, useRef } from 'react'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { updateFinancialSettings, registerReconciliation } from '@/actions/finance'
+import { LastCashCount } from '@/components/admin/finance/LastCashCount'
+import type { Reconciliation } from '@/lib/finance/load-finance-data'
+import type { CashBreakdown } from '@/lib/finance/results'
 
 type FinancialSettings = {
   opening_cash: number | null
   opening_date: string | null
 }
 
-type Breakdown = {
-  openingCash: number
-  salesTotal: number
-  purchasesTotal: number
-  expensesTotal: number
-  contributionsTotal: number
-  withdrawalsTotal: number
-  adjustmentsTotal: number
-  expectedCash: number
-}
-
-type Reconciliation = {
-  id: string
-  expected_cash: number
-  actual_cash: number
-  difference: number
-  reconciliation_date: string
-  note: string | null
-  created_at: string
-}
+type Breakdown = CashBreakdown
 
 type Props = {
   settings: FinancialSettings
   breakdown: Breakdown | null
-  reconciliations: Reconciliation[]
+  /** Null when they could not be read. */
+  reconciliations: Reconciliation[] | null
+  /** Current day in the Canary Islands (YYYY-MM-DD). */
+  today: string
 }
 
 function formatCurrency(amount: number) {
@@ -49,7 +36,7 @@ function formatDate(dateStr: string) {
   return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-export function FinancePage({ settings, breakdown, reconciliations }: Props) {
+export function FinancePage({ settings, breakdown, reconciliations, today }: Props) {
   const isConfigured = settings.opening_cash !== null && settings.opening_date !== null
 
   return (
@@ -62,16 +49,18 @@ export function FinancePage({ settings, breakdown, reconciliations }: Props) {
       {isConfigured && breakdown ? (
         <>
           {/* TOP: primary expected cash overview */}
-          <ExpectedCashPrimary expectedCash={breakdown.expectedCash} openingDate={settings.opening_date} />
+          <ExpectedCashPrimary expectedCash={breakdown.expectedCash} openingDate={settings.opening_date}>
+            <LastCashCount count={reconciliations ? reconciliations[0] ?? null : undefined} today={today} />
+          </ExpectedCashPrimary>
 
           {/* MIDDLE: 2-column layout */}
           <div className="admin-finance__workspace">
             <ExpectedCashBreakdown breakdown={breakdown} />
-            <ReconciliationForm expectedCash={breakdown.expectedCash} />
+            <ReconciliationForm expectedCash={breakdown.expectedCash} today={today} />
           </div>
 
           {/* BOTTOM: history and settings */}
-          <ReconciliationHistory reconciliations={reconciliations} />
+          {reconciliations && <ReconciliationHistory reconciliations={reconciliations} />}
           <BaselineSettingsForm settings={settings} isConfigured={isConfigured} />
         </>
       ) : (
@@ -81,12 +70,13 @@ export function FinancePage({ settings, breakdown, reconciliations }: Props) {
   )
 }
 
-function ExpectedCashPrimary({ expectedCash, openingDate }: { expectedCash: number; openingDate: string | null }) {
+function ExpectedCashPrimary({ expectedCash, openingDate, children }: { expectedCash: number; openingDate: string | null; children: React.ReactNode }) {
   return (
     <section className="admin-finance__primary" aria-labelledby="finance-cash-title">
       <div>
-        <h2 id="finance-cash-title">Efectivo esperado</h2>
+        <h2 id="finance-cash-title">Efectivo calculado</h2>
         <p className="admin-finance__cash" data-tone={expectedCash > 0 ? 'positive' : expectedCash < 0 ? 'negative' : 'neutral'}>{expectedCash > 0 ? '+' : ''}{formatCurrency(expectedCash)}</p>
+        {children}
       </div>
       {openingDate && <p className="admin-finance__period">Desde el {formatDate(openingDate)}</p>}
     </section>
@@ -232,7 +222,7 @@ function BaselineSettingsForm({ settings, isConfigured }: { settings: FinancialS
   )
 }
 
-function ReconciliationForm({ expectedCash }: { expectedCash: number }) {
+function ReconciliationForm({ expectedCash, today }: { expectedCash: number; today: string }) {
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -243,7 +233,7 @@ function ReconciliationForm({ expectedCash }: { expectedCash: number }) {
   let difference = 0
   const actualCash = parseFloat(actualCashStr)
   if (!isNaN(actualCash)) {
-    difference = actualCash - expectedCash
+    difference = Math.round((actualCash - expectedCash) * 100) / 100
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -347,7 +337,7 @@ function ReconciliationForm({ expectedCash }: { expectedCash: number }) {
               id="reconciliation_date" 
               name="reconciliation_date" 
               required
-              defaultValue={new Date().toISOString().split('T')[0]}
+              defaultValue={today}
               className={`${inputClass} [color-scheme:dark]`}
             />
           </div>

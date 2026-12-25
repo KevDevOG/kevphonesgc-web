@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { getCanaryDay } from '@/lib/devices/reservation'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 import { StatisticsOverview, type StatisticsMetric, type MonthlyStatistics, type SellingModel, type MarginModel, type StatisticsOperations } from '@/components/admin/statistics/StatisticsOverview'
 
@@ -242,8 +243,9 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
 
   const requested = (await searchParams).period
   const period = typeof requested === 'string' && ['1', '3', '6', '12', 'all'].includes(requested) ? requested : '1'
-  const now = new Date()
-  // Same local server calendar as the Dashboard; rolling groups of whole calendar months.
+  // Noon of the current day in the Canary Islands, so the month is the same as in Inicio
+  const now = new Date(`${getCanaryDay()}T12:00:00`)
+  // Rolling groups of whole calendar months.
   const start = period === 'all' ? null : new Date(now.getFullYear(), now.getMonth() - Number(period) + 1, 1)
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 1)
   const startKey = start ? dateKey(start) : null
