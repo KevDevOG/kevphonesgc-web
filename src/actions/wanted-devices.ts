@@ -3,6 +3,8 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { verifyAdmin } from '@/lib/auth/admin'
+import { notifyAfterResponse } from '@/lib/notifications/admin-email'
+import { sendWantedDeviceAdminNotification } from '@/lib/notifications/wanted-device-email'
 import { buildWantedRequestId } from '@/lib/wanted-devices/request-id'
 import { revalidatePath } from 'next/cache'
 
@@ -134,7 +136,7 @@ export async function submitWantedDeviceAction(
         status: 'pending' // Always hardcoded to 'pending' on public creation
       })
 
-    // 23505 = unique_violation: this exact request is already saved
+    // 23505 = unique_violation: this exact request is already saved, and it was notified then
     if (error?.code === '23505') {
       return { success: true }
     }
@@ -143,6 +145,11 @@ export async function submitWantedDeviceAction(
       console.error('[submitWantedDeviceAction] DB Insert Error:', error)
       return { success: false, error: 'No se pudo guardar la solicitud. Por favor, inténtalo de nuevo.' }
     }
+
+    // Internal email, once the customer has the answer
+    notifyAfterResponse(() => sendWantedDeviceAdminNotification({
+      requestId: id, model, storage, color, maxBudget, customerName
+    }))
 
     return { success: true }
   } catch (err) {

@@ -1,6 +1,7 @@
 'use server'
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
+import { notifyAfterResponse } from '@/lib/notifications/admin-email'
 import { sendSaleRequestAdminNotification } from '@/lib/notifications/sale-request-email'
 import { getPhotoTypesError } from '@/lib/sale-requests/photos'
 
@@ -245,8 +246,8 @@ export async function finalizePublicSaleRequestAction(
       return { success: false, error: 'No se pudo enviar la solicitud. Inténtalo de nuevo.' }
     }
 
-    // Email notification
-    try {
+    // Internal email, once the customer has the answer
+    notifyAfterResponse(async () => {
       const { data: requestData, error: requestError } = await adminClient
         .from('sale_requests')
         .select(`
@@ -261,23 +262,21 @@ export async function finalizePublicSaleRequestAction(
 
       if (requestError) {
         console.error('Failed to fetch request data for email notification:', requestError)
-      } else {
-        const deviceModels = requestData?.device_models as any
-        const modelName = deviceModels?.name || 'Dispositivo'
-        await sendSaleRequestAdminNotification({
-          requestId,
-          modelName,
-          storage: storage,
-          color: color,
-          estimatedMin: requestData?.estimated_min,
-          estimatedMax: requestData?.estimated_max,
-          customerName: customerName,
-          customerLocation: customerLocation
-        })
+        return
       }
-    } catch (emailErr) {
-      console.error('Unexpected error during email notification flow:', emailErr)
-    }
+
+      const deviceModels = requestData?.device_models as any
+      await sendSaleRequestAdminNotification({
+        requestId,
+        modelName: deviceModels?.name || 'Dispositivo',
+        storage,
+        color,
+        estimatedMin: requestData?.estimated_min,
+        estimatedMax: requestData?.estimated_max,
+        customerName,
+        customerLocation
+      })
+    })
 
     return {
       success: true,
