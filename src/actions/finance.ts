@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { loadCashRows, loadOpeningBalance, logReadError } from '@/lib/finance/load-finance-data'
-import { getCashBreakdown } from '@/lib/finance/results'
+import { getCashBreakdown, isSameAmount, type CashBreakdown } from '@/lib/finance/results'
 
 export async function updateFinancialSettings(formData: FormData) {
   const supabase = await createClient()
@@ -43,6 +43,10 @@ export async function updateFinancialSettings(formData: FormData) {
   return { success: true }
 }
 
+/**
+ * Saves a cash count. `expected_cash` is the calculated cash the administrator was looking at: if it
+ * is no longer the current one nothing is saved, and the new figures go back to be confirmed.
+ */
 export async function registerReconciliation(formData: FormData) {
   const supabase = await createClient()
 
@@ -64,28 +68,43 @@ export async function registerReconciliation(formData: FormData) {
     return { error: 'El efectivo real debe ser un número válido mayor o igual a 0.' }
   }
 
+  // A page opened before this check existed does not send it
+  const seenCash = parseFloat(formData.get('expected_cash') as string)
+  if (!Number.isFinite(seenCash)) {
+    return { error: 'Esta página está desactualizada. No se ha registrado la conciliación. Recarga la página y vuelve a intentarlo.' }
+  }
+
   // The difference is saved as a capital adjustment, so it is never calculated with an incomplete read
-  let expectedCash: number
+  let breakdown: CashBreakdown
   try {
     const [opening, rows] = await Promise.all([loadOpeningBalance(supabase), loadCashRows(supabase)])
     if (!opening) {
       return { error: 'La configuración financiera no está inicializada.' }
     }
-    expectedCash = getCashBreakdown(opening, rows).expectedCash
+    breakdown = getCashBreakdown(opening, rows)
   } catch (error) {
     logReadError('finanzas', error)
     return { error: 'No se ha podido calcular el efectivo con todos los datos. No se ha registrado la conciliación. Inténtalo de nuevo.' }
   }
 
+  if (!isSameAmount(breakdown.expectedCash, seenCash)) {
+    return { changed: breakdown }
+  }
+
+  // A sale, purchase or expense saved from here on is not in this count: the reads above and this
+  // write are not one transaction
   const { error } = await supabase.rpc('reconcile_cash', {
-    p_expected_cash: expectedCash,
+    p_expected_cash: breakdown.expectedCash,
     p_actual_cash: actualCash,
     p_reconciliation_date: reconciliationDate,
     p_note: note || null
   })
 
   if (error) {
-    return { error: 'No se pudo registrar la conciliación. Inténtalo de nuevo.' }
+    // Without a database code the answer was lost, and the count may have been saved
+    return { error: error.code
+      ? 'No se pudo registrar la conciliación. Inténtalo de nuevo.'
+      : 'Se ha perdido la conexión y no se sabe si la conciliación se ha registrado. Recarga la página y revisa el historial antes de repetirla.' }
   }
 
   revalidatePath('/admin/finanzas')

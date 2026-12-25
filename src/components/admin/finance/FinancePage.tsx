@@ -36,7 +36,11 @@ function formatDate(dateStr: string) {
   return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-export function FinancePage({ settings, breakdown, reconciliations, today }: Props) {
+export function FinancePage({ settings, breakdown: loaded, reconciliations, today }: Props) {
+  // Figures newer than the ones the page was loaded with. They only last until the page loads others.
+  const [update, setUpdate] = useState<{ replaces: Breakdown; breakdown: Breakdown; previousCash: number } | null>(null)
+  const current = update !== null && update.replaces === loaded ? update : null
+  const breakdown = current?.breakdown ?? loaded
   const isConfigured = settings.opening_cash !== null && settings.opening_date !== null
 
   return (
@@ -56,7 +60,12 @@ export function FinancePage({ settings, breakdown, reconciliations, today }: Pro
           {/* MIDDLE: 2-column layout */}
           <div className="admin-finance__workspace">
             <ExpectedCashBreakdown breakdown={breakdown} />
-            <ReconciliationForm expectedCash={breakdown.expectedCash} today={today} />
+            <ReconciliationForm
+              expectedCash={breakdown.expectedCash}
+              previousCash={current?.previousCash ?? null}
+              onCashChanged={changed => loaded && setUpdate({ replaces: loaded, breakdown: changed, previousCash: breakdown.expectedCash })}
+              today={today}
+            />
           </div>
 
           {/* BOTTOM: history and settings */}
@@ -222,13 +231,22 @@ function BaselineSettingsForm({ settings, isConfigured }: { settings: FinancialS
   )
 }
 
-function ReconciliationForm({ expectedCash, today }: { expectedCash: number; today: string }) {
+function ReconciliationForm({ expectedCash, previousCash, onCashChanged, today }: {
+  expectedCash: number
+  /** Cash shown before it changed. Null when there is no change to confirm. */
+  previousCash: number | null
+  onCashChanged: (breakdown: Breakdown) => void
+  today: string
+}) {
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [actualCashStr, setActualCashStr] = useState('')
+  const [isAcknowledged, setIsAcknowledged] = useState(false)
   
   const formRef = useRef<HTMLFormElement>(null)
+  // State is not updated until the next render: a second click could get in before it
+  const isSending = useRef(false)
 
   let difference = 0
   const actualCash = parseFloat(actualCashStr)
@@ -238,6 +256,8 @@ function ReconciliationForm({ expectedCash, today }: { expectedCash: number; tod
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (isSending.current) return
+    isSending.current = true
     setIsPending(true)
     setError(null)
     setSuccess(null)
@@ -248,7 +268,12 @@ function ReconciliationForm({ expectedCash, today }: { expectedCash: number; tod
       const result = await registerReconciliation(formData)
       if (result.error) {
         setError(result.error)
+      } else if (result.changed) {
+        // Every change asks for its own confirmation. The counted amount stays in the form.
+        setIsAcknowledged(false)
+        onCashChanged(result.changed)
       } else {
+        setIsAcknowledged(false)
         setSuccess('Conciliación registrada con éxito.')
         setActualCashStr('')
         if (formRef.current) {
@@ -258,8 +283,9 @@ function ReconciliationForm({ expectedCash, today }: { expectedCash: number; tod
         setTimeout(() => setSuccess(null), 3000)
       }
     } catch (err) {
-      setError('No se pudo registrar la conciliación.')
+      setError('Se ha perdido la conexión y no se sabe si la conciliación se ha registrado. Recarga la página y revisa el historial antes de repetirla.')
     } finally {
+      isSending.current = false
       setIsPending(false)
     }
   }
@@ -286,7 +312,15 @@ function ReconciliationForm({ expectedCash, today }: { expectedCash: number; tod
         </div>
       )}
 
-      <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-5">
+      {previousCash !== null && (
+        <div role="alert" className="admin-finance__changed">
+          <strong>El efectivo calculado ha cambiado: antes {formatCurrency(previousCash)}, ahora {formatCurrency(expectedCash)}.</strong>
+          <p>En este intento no se ha registrado nada. Revisa la nueva diferencia y confírmala para continuar.</p>
+        </div>
+      )}
+
+      <form ref={formRef} onSubmit={handleSubmit} aria-busy={isPending} className="flex flex-col gap-5">
+        <input type="hidden" name="expected_cash" value={expectedCash} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="flex flex-col">
             <span className={labelClass}>Efectivo esperado</span>
@@ -353,6 +387,13 @@ function ReconciliationForm({ expectedCash, today }: { expectedCash: number; tod
           </div>
         </div>
         
+        {previousCash !== null && (
+          <label className="admin-finance__confirm">
+            <input type="checkbox" required disabled={isPending} checked={isAcknowledged} onChange={e => setIsAcknowledged(e.target.checked)} />
+            <span>He revisado el nuevo efectivo calculado ({formatCurrency(expectedCash)}) y quiero registrar la conciliación.</span>
+          </label>
+        )}
+
         <button 
           type="submit" 
           disabled={isPending}

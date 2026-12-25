@@ -3355,6 +3355,10 @@ body {
 .admin-shell .admin-finance__difference-value[data-state='mismatch'] { color: var(--color-amber-400); }
 .admin-shell .admin-finance__difference-state { color: #e4e4e7; font-size: 14px; line-height: 1.5; }
 .admin-shell .admin-finance__error { padding: 10px 12px; border-left: 2px solid var(--color-red-400); color: var(--color-red-400); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-shell .admin-finance__changed { display: grid; gap: 4px; padding: 10px 12px; border-left: 2px solid var(--color-amber-400); color: #e4e4e7; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-shell .admin-finance__changed strong { color: var(--color-amber-400); font-weight: 600; }
+.admin-shell .admin-finance__confirm { display: flex; align-items: center; gap: 12px; min-height: 44px; color: #e4e4e7; font-size: 14px; line-height: 1.5; cursor: pointer; }
+.admin-shell .admin-finance__confirm input { flex: none; width: 20px; height: 20px; accent-color: var(--admin-accent); }
 .admin-shell .admin-finance__success { padding: 10px 12px; border-left: 2px solid var(--color-emerald-400); color: var(--color-emerald-400); font-size: 14px; line-height: 1.5; }
 .admin-shell .admin-finance .text-\[12px\],
 .admin-shell .admin-finance .text-\[13px\] { font-size: 14px; line-height: 1.5; }

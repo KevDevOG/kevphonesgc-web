@@ -1,7 +1,7 @@
 // Financial figures of Inicio and Finanzas, and the goals of 2027.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getCashBreakdown, getMonth, getMonthlyResults, getStockCapital, sumAmounts } from '../src/lib/finance/results.ts'
+import { getCashBreakdown, getMonth, getMonthlyResults, getStockCapital, isSameAmount, sumAmounts } from '../src/lib/finance/results.ts'
 import { getBarFill, getCapitalGoal, getExpectedProfit, getGoalPercentage, getProfitGoal, getProfitViews, MONTHLY_REFERENCE } from '../src/lib/finance/goals.ts'
 
 const opening = { opening_cash: 1000, opening_date: '2026-09-10' }
@@ -145,4 +145,13 @@ test('chart: before 2027 there is no 2027 view, and without records it still wor
   assert.deepEqual(getProfitViews(profits({ '2026-07': 1700 }), '2026-12-31').map(view => view.id), ['recent', '2026'])
   assert.deepEqual(getProfitViews(new Map(), '2026-12-31').map(view => view.accumulated), [null, 0])
   assert.deepEqual(getProfitViews(new Map(), '2027-03-31')[0].periods.map(period => period.key), ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'])
+})
+
+test('amounts are compared in whole cents', () => {
+  assert.equal(isSameAmount(0.1 + 0.2, 0.3), true)
+  assert.equal(isSameAmount(1.005 * 1000, 1005), true)
+  assert.equal(isSameAmount(-0.001, 0), true)
+  assert.equal(isSameAmount(4449, 4449.01), false)
+  assert.equal(isSameAmount(4449, -4449), false)
+  assert.equal(isSameAmount(Number.NaN, 0), false)
 })

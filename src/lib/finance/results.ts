@@ -33,6 +33,9 @@ export function sumAmounts(amounts: number[]): number {
   return amounts.reduce((total, amount) => total + cents(amount), 0) / 100
 }
 
+/** Compares amounts in whole cents: 0.1 + 0.2 and 0.3 are the same money. */
+export const isSameAmount = (a: number, b: number) => cents(a) === cents(b)
+
 /**
  * Calculated cash: opening cash plus everything that came in and out since the opening day.
  * It is not a cash count: only a reconciliation says how much money there really is.
