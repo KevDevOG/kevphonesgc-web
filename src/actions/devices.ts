@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { getMacbookConfigError } from '@/lib/devices/macbook-compatibility'
 import { MODEL_UNAVAILABLE_ERROR } from '@/lib/catalog/messages'
+import { DEVICE_FORM_OUTDATED_ERROR, DEVICE_IMAGES_INVALID_ERROR, getDeviceEditError, getDevicePublishError, parseImagePaths } from '@/lib/devices/device-edit'
 
 export async function createDeviceAction(prevState: any, formData: FormData) {
   const supabase = await createClient()
@@ -503,7 +504,9 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     }
   }
 
-  // Handle 'other' category model resolution or creation
+  let isNewOtherModel = false
+
+  // Handle 'other' category model resolution
   if (categoryRaw === 'other') {
     if (!customBrand) {
       return { error: 'Introduce la marca del producto.' }
@@ -552,45 +555,8 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
       if (matchedModel) {
         modelId = matchedModel.id
       } else {
-        const { data: newModel, error: insertError } = await supabase
-          .from('device_models')
-          .insert({
-            category: 'other',
-            brand: customBrand,
-            name: customModelName,
-            active: true,
-            supports_battery_health: false,
-            supports_cycles: false,
-            sort_order: 0
-          })
-          .select('id')
-          .single()
-
-        if (insertError) {
-          if (insertError.code === '23505' || insertError.message?.includes('duplicate key')) {
-            const { data: conflictModels } = await supabase
-              .from('device_models')
-              .select('id, brand, name')
-              .eq('category', 'other')
-              .ilike('name', customModelName)
-            
-            const conflictMatch = conflictModels?.find(
-              m => m.brand.trim().toLowerCase() === customBrand.toLowerCase() &&
-                   m.name.trim().toLowerCase() === customModelName.toLowerCase()
-            )
-
-            if (conflictMatch) {
-              modelId = conflictMatch.id
-            } else {
-              return { error: 'Error de conflicto al registrar el modelo del producto.' }
-            }
-          } else {
-            console.error(insertError)
-            return { error: 'No se pudo crear el modelo en la base de datos.' }
-          }
-        } else if (newModel) {
-          modelId = newModel.id
-        }
+        // The database function creates it together with the edit
+        isNewOtherModel = true
       }
     }
   }
@@ -629,10 +595,16 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
   const purchaseLocation = formData.get('purchase_location') as string || null
   const internalNotes = formData.get('internal_notes') as string || null
 
-  const imagePathsRaw = formData.get('image_paths') as string
-  const imagePaths: string[] = imagePathsRaw ? JSON.parse(imagePathsRaw) : []
+  const imagePaths = parseImagePaths(formData.get('image_paths'))
+  if (!imagePaths) return { error: DEVICE_IMAGES_INVALID_ERROR }
 
-  if (!modelId || !condition || !purchasePriceStr || !listingPriceStr || !purchasedAtStr) {
+  // What the form loaded: the database rejects the edit if the device is no longer like that
+  const expectedUpdatedAt = formData.get('expected_updated_at') as string
+  const expectedImagePaths = parseImagePaths(formData.get('expected_image_paths'))
+  if (!expectedUpdatedAt || !expectedImagePaths) return { error: DEVICE_FORM_OUTDATED_ERROR }
+
+  // The purchase data is missing for a device received in a trade-in: the database keeps its own
+  if ((!modelId && !isNewOtherModel) || !condition || !listingPriceStr) {
     return { error: 'Faltan campos obligatorios del dispositivo.' }
   }
 
@@ -640,10 +612,10 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     return { error: 'Introduce el nombre y teléfono del vendedor.' }
   }
 
-  const purchasePrice = parseFloat(purchasePriceStr)
+  const purchasePrice = purchasePriceStr ? parseFloat(purchasePriceStr) : null
   const listingPrice = parseFloat(listingPriceStr)
   
-  if (purchasePrice < 0 || listingPrice < 0) {
+  if ((purchasePrice !== null && purchasePrice < 0) || listingPrice < 0) {
     return { error: 'Los precios no pueden ser negativos.' }
   }
 
@@ -655,39 +627,13 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     }
   }
 
-  // 1. Check device status
-  const { data: existingDevice } = await supabase
-    .from('devices')
-    .select('status, purchase_price, purchased_at, purchase_location')
-    .eq('id', deviceId)
-    .single()
-
-  if (!existingDevice || existingDevice.status !== 'available') {
-    return { error: 'El dispositivo no existe o ya ha sido vendido.' }
-  }
-
-  // 1b. Check if this is a received trade-in device
-  const { data: tradeInOp } = await supabase
-    .from('trade_in_operations')
-    .select('id')
-    .eq('received_device_id', deviceId)
-    .maybeSingle()
-
-  let finalPurchasePrice = purchasePrice
-  let finalPurchasedAtStr = purchasedAtStr
-  let finalPurchaseLocation = purchaseLocation
-
-  if (tradeInOp) {
-    finalPurchasePrice = existingDevice.purchase_price
-    finalPurchasedAtStr = existingDevice.purchased_at
-    finalPurchaseLocation = existingDevice.purchase_location
-  }
-
-  const { data: model, error: modelError } = await supabase
-    .from('device_models')
-    .select('category, active, supports_battery_health, supports_cycles')
-    .eq('id', modelId)
-    .maybeSingle()
+  const { data: model, error: modelError } = isNewOtherModel
+    ? { data: { category: 'other', active: true, supports_battery_health: false, supports_cycles: false }, error: null }
+    : await supabase
+      .from('device_models')
+      .select('category, active, supports_battery_health, supports_cycles')
+      .eq('id', modelId)
+      .maybeSingle()
 
   if (modelError) {
     console.error('[devices] Model query failed:', modelError)
@@ -832,16 +778,16 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     return { error: 'Los ciclos de carga no pueden ser negativos.' }
   }
 
-  for (const path of imagePaths) {
-    if (!path.startsWith(`${deviceId}/`)) {
-      return { error: 'Ruta de imagen inválida detectada.' }
-    }
-  }
-
+  // Device, seller and photos are saved together, or nothing is
   const { error: deviceError } = await supabase
-    .rpc('update_device', {
+    .rpc('update_device_with_images', {
       p_id: deviceId,
-      p_model_id: modelId,
+      p_expected_updated_at: expectedUpdatedAt,
+      p_expected_image_paths: expectedImagePaths,
+      p_image_paths: imagePaths,
+      p_model_id: isNewOtherModel ? null : modelId,
+      p_other_brand: isNewOtherModel ? customBrand : null,
+      p_other_name: isNewOtherModel ? customModelName : null,
       p_storage: storage || null,
       p_color: color || null,
       p_imei_serial: imeiSerial,
@@ -854,10 +800,10 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
       p_warranty_until: warrantyUntil || null,
       p_original_parts: originalParts,
       p_fully_functional: fullyFunctional,
-      p_purchase_price: finalPurchasePrice,
+      p_purchase_price: purchasePrice,
       p_listing_price: listingPrice,
-      p_purchase_location: finalPurchaseLocation,
-      p_purchased_at: finalPurchasedAtStr,
+      p_purchase_location: purchaseLocation,
+      p_purchased_at: purchasedAtStr || null,
       p_internal_notes: internalNotes,
       p_seller_name: sellerName,
       p_seller_phone: sellerPhone,
@@ -874,24 +820,8 @@ export async function updateDeviceAction(deviceId: string, formData: FormData) {
     })
 
   if (deviceError) {
-    console.error(deviceError)
-    if (deviceError.message?.includes('duplicate key value') || deviceError.message?.includes('IMEI')) {
-      return { error: 'Ya existe un dispositivo registrado con ese IMEI o número de serie.' }
-    }
-    return { error: 'No se pudo actualizar el dispositivo. Inténtalo de nuevo.' }
-  }
-
-  // Update images: delete existing and insert new order
-  await supabase.from('device_images').delete().eq('device_id', deviceId)
-
-  if (imagePaths.length > 0) {
-    const imagesToInsert = imagePaths.map((path, index) => ({
-      device_id: deviceId,
-      storage_path: path,
-      position: index
-    }))
-    
-    await supabase.from('device_images').insert(imagesToInsert)
+    console.error('[devices] Edit failed:', deviceError)
+    return { error: getDeviceEditError(deviceError) }
   }
 
   revalidatePath("/admin/stock")
@@ -912,48 +842,17 @@ export async function publishDeviceAction(deviceId: string) {
 
   if (!deviceId) return { error: 'Error interno: UUID de dispositivo faltante.' }
 
-  const { data: device } = await supabase
-    .from('devices')
-    .select('status, is_published')
-    .eq('id', deviceId)
-    .single()
+  // Checked and published together, with the device locked: an edit cannot remove its photos meanwhile
+  const { error: publishError } = await supabase.rpc('publish_device', { p_id: deviceId })
 
-  if (!device) {
-    return { error: 'El dispositivo no existe.' }
-  }
-
-  if (device.status !== 'available') {
-    return { error: 'Solo se pueden publicar dispositivos en estado disponible.' }
-  }
-
-  if (device.is_published) {
-    return { success: true } // Already published
-  }
-
-  const { count, error: countError } = await supabase
-    .from('device_images')
-    .select('id', { count: 'exact', head: true })
-    .eq('device_id', deviceId)
-
-  if (countError) {
-    return { error: 'Error al verificar las imágenes del dispositivo.' }
-  }
-
-  if (count === 0) {
-    return { error: 'Añade al menos una foto real antes de publicar el dispositivo.' }
-  }
-
-  const { error: updateError } = await supabase
-    .from('devices')
-    .update({ is_published: true })
-    .eq('id', deviceId)
-
-  if (updateError) {
-    return { error: 'No se pudo publicar el dispositivo. Inténtalo de nuevo.' }
+  if (publishError) {
+    console.error('[devices] Publish failed:', publishError)
+    return { error: getDevicePublishError(publishError) }
   }
 
   revalidatePath('/admin')
   revalidatePath('/admin/stock')
+  revalidatePath(`/admin/stock/${deviceId}`)
   revalidatePath('/')
 
   return { success: true }

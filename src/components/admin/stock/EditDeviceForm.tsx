@@ -2,6 +2,7 @@
 
 import { useState, useRef, useId, useEffect } from 'react'
 import { updateDeviceAction } from '@/actions/devices'
+import { DEVICE_SAVE_UNCONFIRMED_ERROR } from '@/lib/devices/device-edit'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -53,6 +54,7 @@ type Device = {
   listing_price: number
   purchase_location: string | null
   purchased_at: string
+  updated_at: string
   internal_notes: string | null
   discount_price?: number | null
   custom_product_type?: string | null
@@ -191,13 +193,28 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
   const [discountPrice, setDiscountPrice] = useState<string>(device.discount_price ? device.discount_price.toString() : '')
   const [isOfferActive, setIsOfferActive] = useState<boolean>(!!device.discount_price)
 
-  const [images, setImages] = useState<ImageItem[]>([])
+  // What this form was opened with. It never follows later changes of `device`: the fields do not
+  // either, so saving must compare against the version they show.
+  const [opened] = useState(() => ({
+    updatedAt: device.updated_at,
+    imagePaths: [...(device.device_images || [])]
+      .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1)) // Same order as the database function
+      .map(img => img.storage_path)
+  }))
+  const [images, setImages] = useState<ImageItem[]>(() => opened.imagePaths.map(path => ({
+    isNew: false,
+    storage_path: path,
+    publicUrl: supabase.storage.from('device-images').getPublicUrl(path).data.publicUrl
+  })))
   
   const [uploading, setUploading] = useState(false)
   const [formState, setFormState] = useState(initialState)
   const [isTradeInReceived, setIsTradeInReceived] = useState(false)
   
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const savingRef = useRef(false)
+  // Files already uploaded by a failed attempt, to use them again instead of uploading another copy
+  const uploadedPathsRef = useRef(new Map<File, string>())
 
   useEffect(() => {
     async function checkTradeIn() {
@@ -212,19 +229,6 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
     }
     checkTradeIn()
   }, [device.id, supabase])
-
-  useEffect(() => {
-    const sortedExisting = [...(device.device_images || [])].sort((a, b) => a.position - b.position)
-    const existingItems: ExistingImage[] = sortedExisting.map(img => {
-      const { data } = supabase.storage.from('device-images').getPublicUrl(img.storage_path)
-      return {
-        isNew: false,
-        storage_path: img.storage_path,
-        publicUrl: data.publicUrl
-      }
-    })
-    setImages(existingItems)
-  }, [device.device_images, supabase.storage])
 
   const selectedModel = models.find(m => m.id === modelId)
   const selectedCatalogImage = modelId && color
@@ -330,6 +334,7 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (savingRef.current) return
     
     // Client-side validation for discount
     const lp = parseFloat(listingPrice)
@@ -341,8 +346,11 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
       }
     }
 
+    savingRef.current = true
     setUploading(true)
     setFormState(initialState)
+    let saved = false
+    let sent = false
     
     try {
       const formData = new FormData(e.currentTarget)
@@ -379,6 +387,11 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
         const img = images[i]
         if (img.isNew) {
           const file = img.file
+          const uploadedPath = uploadedPathsRef.current.get(file)
+          if (uploadedPath) {
+            finalImagePaths.push(uploadedPath)
+            continue
+          }
           const fileExt = file.name.split('.').pop()
           const fileName = `${crypto.randomUUID()}.${fileExt}`
           const storagePath = `${device.id}/${fileName}`
@@ -390,6 +403,7 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
           if (uploadError) {
             throw new Error('Error al subir las imágenes. Inténtalo de nuevo.')
           }
+          uploadedPathsRef.current.set(file, storagePath)
           finalImagePaths.push(storagePath)
         } else {
           finalImagePaths.push(img.storage_path)
@@ -397,6 +411,8 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
       }
       
       formData.set('image_paths', JSON.stringify(finalImagePaths))
+      formData.set('expected_updated_at', opened.updatedAt)
+      formData.set('expected_image_paths', JSON.stringify(opened.imagePaths))
       
       if (!formData.has('has_box')) formData.set('has_box', 'off')
       if (!formData.has('has_cable')) formData.set('has_cable', 'off')
@@ -415,17 +431,24 @@ export function EditDeviceForm({ device, models, variants, compatibilities = [],
         formData.set('battery_cycles', batteryCycles)
       }
 
+      sent = true
       const result = await updateDeviceAction(device.id, formData)
       
       if (result.error) {
         setFormState({ error: result.error, success: false })
       } else if (result.success) {
+        saved = true
         router.push(`/admin/stock/${device.id}`)
       }
     } catch (error: any) {
-      setFormState({ error: error.message || 'Error inesperado.', success: false })
+      // Once sent, a lost answer does not mean that it was not saved
+      setFormState({ error: sent ? DEVICE_SAVE_UNCONFIRMED_ERROR : error.message || 'Error inesperado.', success: false })
     } finally {
-      setUploading(false)
+      // After saving, the form stays locked until the device page opens
+      if (!saved) {
+        savingRef.current = false
+        setUploading(false)
+      }
     }
   }
 
