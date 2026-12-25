@@ -136,10 +136,10 @@ export function notifyAfterResponse(notify: () => Promise<void>): void {
       try {
         await notify()
       } catch (err) {
-        console.error('[admin-email] Unexpected error:', err)
+        console.error('[notifications] Unexpected error:', err)
       }
     })
   } catch (err) {
-    console.error('[admin-email] Could not schedule the notification:', err)
+    console.error('[notifications] Could not schedule the notification:', err)
   }
 }

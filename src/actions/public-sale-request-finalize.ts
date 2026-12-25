@@ -2,6 +2,7 @@
 
 import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { notifyAfterResponse } from '@/lib/notifications/admin-email'
+import { notifyAdminDevices } from '@/lib/notifications/admin-push'
 import { sendSaleRequestAdminNotification } from '@/lib/notifications/sale-request-email'
 import { getPhotoTypesError } from '@/lib/sale-requests/photos'
 
@@ -246,7 +247,7 @@ export async function finalizePublicSaleRequestAction(
       return { success: false, error: 'No se pudo enviar la solicitud. Inténtalo de nuevo.' }
     }
 
-    // Internal email, once the customer has the answer
+    // Internal email and push, independent of each other, once the customer has the answer
     notifyAfterResponse(async () => {
       const { data: requestData, error: requestError } = await adminClient
         .from('sale_requests')
@@ -277,6 +278,7 @@ export async function finalizePublicSaleRequestAction(
         customerLocation
       })
     })
+    notifyAfterResponse(() => notifyAdminDevices('sale_request', requestId))
 
     return {
       success: true,

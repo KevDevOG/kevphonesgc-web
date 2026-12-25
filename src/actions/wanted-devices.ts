@@ -4,6 +4,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { verifyAdmin } from '@/lib/auth/admin'
 import { notifyAfterResponse } from '@/lib/notifications/admin-email'
+import { notifyAdminDevices } from '@/lib/notifications/admin-push'
 import { sendWantedDeviceAdminNotification } from '@/lib/notifications/wanted-device-email'
 import { buildWantedRequestId } from '@/lib/wanted-devices/request-id'
 import { revalidatePath } from 'next/cache'
@@ -146,10 +147,11 @@ export async function submitWantedDeviceAction(
       return { success: false, error: 'No se pudo guardar la solicitud. Por favor, inténtalo de nuevo.' }
     }
 
-    // Internal email, once the customer has the answer
+    // Internal email and push, independent of each other, once the customer has the answer
     notifyAfterResponse(() => sendWantedDeviceAdminNotification({
       requestId: id, model, storage, color, maxBudget, customerName
     }))
+    notifyAfterResponse(() => notifyAdminDevices('wanted_device', id))
 
     return { success: true }
   } catch (err) {

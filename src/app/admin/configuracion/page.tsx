@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { BusinessSettingsForm } from '@/components/admin/settings/BusinessSettingsForm'
+import { PushNotifications } from '@/components/admin/settings/PushNotifications'
+import { getVapidPublicKey } from '@/lib/notifications/admin-push'
 import { AdminPageShell } from '@/components/admin/layout/AdminPageShell'
 
 export const dynamic = 'force-dynamic'
@@ -37,8 +39,9 @@ export default async function BusinessSettingsPage() {
 
   return (
     <AdminPageShell>
-      <div className="w-full max-w-6xl mx-auto pb-24">
+      <div className="w-full max-w-6xl mx-auto pb-24 flex flex-col gap-6 lg:gap-8">
         <BusinessSettingsForm settings={settings} />
+        <PushNotifications publicKey={getVapidPublicKey()} />
       </div>
     </AdminPageShell>
   )
