@@ -23,6 +23,7 @@ Plataforma web para la gestión de compra y venta de dispositivos electrónicos 
 - Gastos
 - Movimientos de capital
 - Panel financiero (Dashboard)
+- Simulador fiscal informativo (ver `docs/TAX-SIMULATOR.md`)
 - Solicitudes de venta
 - Configuración de cotizaciones
 - Gestión de imágenes del catálogo de modelos

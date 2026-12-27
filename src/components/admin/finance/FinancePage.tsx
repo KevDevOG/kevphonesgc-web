@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useRef } from 'react'
+import Link from 'next/link'
 import { AdminPageHeader } from '@/components/admin/layout/AdminPageHeader'
 import { updateFinancialSettings, registerReconciliation } from '@/actions/finance'
 import { LastCashCount } from '@/components/admin/finance/LastCashCount'
@@ -53,6 +54,7 @@ export function FinancePage({ settings, breakdown: loaded, reconciliations, toda
       <AdminPageHeader 
         title="Finanzas" 
         subtitle="Controla el efectivo y concilia el saldo del negocio." 
+        action={<Link href="/admin/finanzas/simulador" className="admin-simulator__link">Abrir Simulador</Link>}
       />
 
       {isConfigured && breakdown && seen ? (
