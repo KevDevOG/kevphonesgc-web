@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -40,6 +40,22 @@ export function PublicDeviceDetail({ device, variant, titleId, onTradeIn }: Publ
   const [photoIndex, setPhotoIndex] = useState(0)
   const mainPhoto = photos[photoIndex] ?? photos[0]
 
+  // The browser keeps the previous photo until the new one has loaded: only then does it fade in.
+  const photoChangedRef = useRef(false)
+  const selectPhoto = (index: number) => {
+    photoChangedRef.current = index !== photoIndex
+    setPhotoIndex(index)
+  }
+  const handlePhotoLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    if (!photoChangedRef.current) return
+    photoChangedRef.current = false
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    event.currentTarget.animate(
+      [{ opacity: 0.2, transform: 'scale(0.97)' }, { opacity: 1, transform: 'none' }],
+      { duration: 350, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+    )
+  }
+
   const accessories = [
     { label: 'Caja', included: device.has_box },
     { label: 'Cable', included: device.has_cable },
@@ -61,9 +77,9 @@ export function PublicDeviceDetail({ device, variant, titleId, onTradeIn }: Publ
         <div className="kevphones-device-detail__stage">
           {mainPhoto ? (
             isPage ? (
-              <Image src={mainPhoto.url} alt={`${displayTitle} foto`} fill preload sizes="(min-width: 768px) 400px, 75vw" />
+              <Image src={mainPhoto.url} alt={`${displayTitle} foto`} fill preload sizes="(min-width: 768px) 400px, 75vw" onLoad={handlePhotoLoad} />
             ) : (
-              <img decoding="async" src={mainPhoto.url} alt={`${displayTitle} foto`} />
+              <img decoding="async" src={mainPhoto.url} alt={`${displayTitle} foto`} onLoad={handlePhotoLoad} />
             )
           ) : (
             <div className="kevphones-device-detail__fallback">
@@ -81,7 +97,7 @@ export function PublicDeviceDetail({ device, variant, titleId, onTradeIn }: Publ
               <button
                 key={photo.id}
                 type="button"
-                onClick={() => setPhotoIndex(idx)}
+                onClick={() => selectPhoto(idx)}
                 aria-label={`Ver foto ${idx + 1} de ${photos.length}`}
                 aria-pressed={idx === photoIndex}
               >

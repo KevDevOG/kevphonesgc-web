@@ -46,7 +46,7 @@ export default async function Home() {
       )}
       <PublicHeader />
 
-      <main className="flex-1 w-full bg-[#050506] overflow-hidden relative">
+      <main className="flex-1 w-full bg-[#050506] overflow-clip relative">
         <section className="kevphones-hero" aria-labelledby="home-title">
           <div className="kevphones-hero__layout">
             <div className="kevphones-hero__content">

@@ -2624,6 +2624,299 @@ body {
   scroll-margin-top: 84px;
 }
 
+/* Public motion. Only transform, translate, scale and opacity move, and nothing waits for JavaScript.
+   Content that arrives with the page never starts at opacity 0, so it is readable (and counts as
+   painted) from the first frame. Everything that moves lives in the no-preference block below. */
+@keyframes kevRise {
+  from { opacity: 0.3; transform: translateY(14px); }
+}
+/* Sideways: the flows scroll to the step as it enters, and a vertical offset would shift that position. */
+@keyframes kevStepEnter {
+  from { opacity: 0.2; transform: translateX(14px); }
+}
+@keyframes kevHeroProduct {
+  from { transform: translateY(36px) scale(0.95); }
+}
+@keyframes kevHeroDrift {
+  to { translate: 0 -28px; }
+}
+@keyframes kevGlowOn {
+  from { opacity: 0; transform: scale(0.7); }
+}
+@keyframes kevSettle {
+  from { transform: scale(0.96); }
+}
+@keyframes kevSheen {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(110%); }
+}
+@keyframes kevPop {
+  from { opacity: 0; scale: 0.4; }
+}
+@keyframes kevTurn {
+  from { transform: rotate(-90deg); }
+}
+/* `translate` instead of `transform`: the cards keep `transform` for hover and press. */
+@keyframes kevReveal {
+  from { opacity: 0.3; translate: 0 28px; }
+}
+
+/* Light behind the device of the hero. */
+.kevphones-home .kevphones-hero__product::before {
+  content: "";
+  position: absolute;
+  inset: 6% 16%;
+  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.34), rgba(147, 51, 234, 0.12) 55%, transparent);
+  pointer-events: none;
+}
+
+.kevphones-stock-card .kevphones-stock-card__image {
+  position: relative;
+  overflow: hidden;
+}
+
+.kevphones-stock-card .kevphones-stock-card__image::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 55%, rgba(147, 51, 234, 0.3), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kevphones-stock-card .kevphones-stock-card__image > * {
+  position: relative;
+}
+
+/* Sheen of the main actions: out of sight until it crosses the button. */
+:is(.kevphones-hero__primary, .kevphones-conversion__primary, a.kevphones-device-detail__contact) {
+  position: relative;
+  overflow: hidden;
+}
+
+:is(.kevphones-hero__primary, .kevphones-conversion__primary, a.kevphones-device-detail__contact)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, #ffffff40 50%, transparent 65%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+/* Progress of the quotation: each segment fills from the left. */
+.kevphones-quote-page .kevphones-quote__progress span {
+  overflow: hidden;
+}
+
+.kevphones-quote-page .kevphones-quote__progress span[data-complete='true'] {
+  background: #34303c;
+}
+
+.kevphones-quote-page .kevphones-quote__progress span::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--color-purple-500);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.kevphones-quote-page .kevphones-quote__progress span[data-complete='true']::before {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Hero: the copy rises in order while the device settles and its light turns on. */
+  .kevphones-home .kevphones-hero__content > * {
+    animation: kevRise 0.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+
+  .kevphones-home .kevphones-hero__content > :nth-child(2) { animation-delay: 0.05s; }
+  .kevphones-home .kevphones-hero__content > :nth-child(3) { animation-delay: 0.1s; }
+  .kevphones-home .kevphones-hero__content > :nth-child(4) { animation-delay: 0.15s; }
+  .kevphones-home .kevphones-hero__content > :nth-child(5) { animation-delay: 0.2s; }
+
+  .kevphones-home .kevphones-hero__product {
+    animation: kevHeroProduct 1s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-home .kevphones-hero__product::before {
+    animation: kevGlowOn 1.3s 0.15s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+
+  .kevphones-home .kevphones-hero__primary::after {
+    animation: kevSheen 0.9s 1s ease-in-out;
+  }
+
+  /* Press: immediate on touch, softer on release. */
+  :is(
+    .kevphones-hero__actions a,
+    .kevphones-conversion__actions a,
+    .kevphones-device-detail__contact,
+    .kevphones-device-detail__trade-in,
+    .kevphones-device-detail__share button,
+    .kevphones-device-detail__thumbnails button,
+    .kevphones-quote__option,
+    .kevphones-quote__binary,
+    .kevphones-quote__next,
+    .kevphones-quote__back,
+    .kevphones-valuation-result__actions > *,
+    .kevphones-sell__option,
+    .kevphones-sell__binary,
+    .kevphones-sell__next,
+    .kevphones-sell__back
+  ) {
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, border-color 0.2s, color 0.2s;
+  }
+
+  :is(
+    .kevphones-hero__actions a,
+    .kevphones-conversion__actions a,
+    .kevphones-device-detail__contact,
+    .kevphones-device-detail__trade-in,
+    .kevphones-device-detail__share button,
+    .kevphones-device-detail__thumbnails button,
+    .kevphones-quote__option,
+    .kevphones-quote__binary,
+    .kevphones-quote__next,
+    .kevphones-quote__back,
+    .kevphones-valuation-result__actions > :is(a, button),
+    .kevphones-sell__option,
+    .kevphones-sell__binary,
+    .kevphones-sell__next,
+    .kevphones-sell__back
+  ):active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: 0.08s;
+  }
+
+  .kevphones-public-bottom svg {
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-public-bottom a:active svg {
+    transform: scale(0.86);
+    transition-duration: 0.08s;
+  }
+
+  /* Stock cards */
+  .kevphones-stock-card {
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, border-color 0.2s;
+  }
+
+  .kevphones-stock-card .kevphones-stock-card__image img {
+    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-stock-card .kevphones-stock-card__image::before {
+    transition: opacity 0.35s;
+  }
+
+  .kevphones-stock-card:active {
+    transform: scale(0.985);
+    transition-duration: 0.08s;
+  }
+
+  /* Cards that come back when the search or the category changes. */
+  .kevphones-stock-card > * {
+    transition: opacity 0.35s;
+  }
+
+  @starting-style {
+    .kevphones-stock-card > * { opacity: 0.3; }
+  }
+
+  /* Product detail: the overlay over the catalogue, and the photo on its own page. */
+  .kevphones-device-detail:not(.kevphones-device-detail--page) {
+    animation: backdropFade 0.2s ease-out;
+  }
+
+  .kevphones-device-detail .kevphones-device-detail__panel {
+    animation: modalEntrance 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-device-detail--page .kevphones-device-detail__stage > img {
+    animation: kevSettle 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-device-detail .kevphones-device-detail__disclosure[open] > dl,
+  .kevphones-home .kevphones-faq__item[data-open='true'] p {
+    animation: kevRise 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-home .kevphones-faq__item[data-open='true'] svg {
+    animation: kevTurn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Quotation and sale request */
+  .kevphones-quote-page .kevphones-quote__step,
+  .kevphones-sell .kevphones-sell__step {
+    animation: kevStepEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-quote-page .kevphones-quote__progress span::before {
+    transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(.kevphones-quote__option, .kevphones-quote__binary, .kevphones-sell__option, .kevphones-sell__binary).is-selected::after {
+    animation: kevPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .kevphones-quote-page .kevphones-quote-flow .kevphones-valuation-result {
+    animation: kevRise 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @media (hover: hover) {
+    .kevphones-stock-card:hover:not(:active) {
+      transform: translateY(-4px);
+    }
+
+    .kevphones-stock-card:hover {
+      border-color: color-mix(in srgb, var(--color-purple-500) 55%, #1f1f24);
+    }
+
+    .kevphones-stock-card:hover .kevphones-stock-card__image img {
+      transform: scale(1.05);
+    }
+
+    .kevphones-stock-card:hover .kevphones-stock-card__image::before {
+      opacity: 1;
+    }
+
+    .kevphones-hero__primary:hover::after,
+    .kevphones-conversion__primary:hover::after,
+    a.kevphones-device-detail__contact:hover::after {
+      transform: translateX(110%);
+      transition: transform 0.7s ease-out;
+    }
+  }
+
+  /* Tied to the scroll position by the browser. Where it is not supported, the content is simply there. */
+  @supports (animation-timeline: view()) {
+    .kevphones-stock-card,
+    .kevphones-home :is(.kevphones-lower-heading, .kevphones-reviews__item, .kevphones-conversion__inner) {
+      animation: kevReveal ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0px entry 200px;
+    }
+
+    @media (hover: hover) and (min-width: 768px) {
+      .kevphones-home .kevphones-hero__product {
+        animation: kevHeroProduct 1s cubic-bezier(0.16, 1, 0.3, 1), kevHeroDrift linear forwards;
+        animation-timeline: auto, scroll(root);
+        animation-range: normal, 0px 600px;
+      }
+    }
+
+    /* Columns of the widest catalogue: each one arrives slightly after the previous one. */
+    @media (min-width: 1280px) {
+      .kevphones-stock-card:nth-child(4n + 2) { animation-range-end: entry 240px; }
+      .kevphones-stock-card:nth-child(4n + 3) { animation-range-end: entry 280px; }
+      .kevphones-stock-card:nth-child(4n) { animation-range-end: entry 320px; }
+    }
+  }
+}
+
 /* Shared admin foundation. Page content and public styles remain independent. */
 .admin-shell {
   --admin-accent: #7a32d4;

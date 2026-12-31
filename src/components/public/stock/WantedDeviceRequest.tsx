@@ -233,7 +233,7 @@ export function WantedDeviceRequest({ source, category }: WantedDeviceRequestPro
       {/* Modal Dialog */}
       {mounted && isOpen && createPortal(
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm animate-backdrop-fade overflow-y-auto"
           onClick={handleClose}
         >
           <div
@@ -241,7 +241,7 @@ export function WantedDeviceRequest({ source, category }: WantedDeviceRequestPro
             role="dialog"
             aria-modal="true"
             aria-labelledby={`${idPrefix}-modal-title`}
-            className="relative w-full max-w-lg my-auto rounded-2xl border border-[#2b2b36] bg-[#101015] p-5 sm:p-8 text-white shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] flex flex-col"
+            className="relative w-full max-w-lg my-auto animate-modal-entrance rounded-2xl border border-[#2b2b36] bg-[#101015] p-5 sm:p-8 text-white shadow-2xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh] flex flex-col"
             onClick={e => e.stopPropagation()}
           >
             {/* Close Button */}
